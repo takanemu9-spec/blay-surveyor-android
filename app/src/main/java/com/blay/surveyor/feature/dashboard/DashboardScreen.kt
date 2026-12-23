@@ -1,6 +1,7 @@
 package com.blay.surveyor.feature.dashboard
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -25,7 +26,10 @@ private val tools=listOf(
  Tool("BLAY CAD","Drafting dan DXF",Icons.Default.Edit),
  Tool("Reports","Laporan pengukuran",Icons.Default.Description)
 )
-@Composable fun DashboardScreen(viewModel:DashboardViewModel){
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DashboardScreen(viewModel:DashboardViewModel){
  val projects by viewModel.projects.collectAsStateWithLifecycle()
  val count by viewModel.projectCount.collectAsStateWithLifecycle()
  var add by remember{mutableStateOf(false)}
