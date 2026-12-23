@@ -8,6 +8,18 @@ object DxfAsciiWriter {
         appendLine("0"); appendLine("SECTION"); appendLine("2"); appendLine("HEADER")
         appendLine("9"); appendLine("$" + "INSUNITS"); appendLine("70"); appendLine("0")
         appendLine("0"); appendLine("ENDSEC")
+        appendLine("0"); appendLine("SECTION"); appendLine("2"); appendLine("TABLES")
+        appendLine("0"); appendLine("TABLE"); appendLine("2"); appendLine("LAYER")
+        appendLine("70"); appendLine(drawing.layers.size.toString())
+        drawing.layers.forEach { layer ->
+            appendLine("0"); appendLine("LAYER")
+            appendLine("2"); appendLine(layer.name)
+            appendLine("70"); appendLine(if (layer.visible) "0" else "1")
+            appendLine("62"); appendLine("7")
+            appendLine("6"); appendLine("CONTINUOUS")
+        }
+        appendLine("0"); appendLine("ENDTAB")
+        appendLine("0"); appendLine("ENDSEC")
         appendLine("0"); appendLine("SECTION"); appendLine("2"); appendLine("ENTITIES")
         drawing.entities.forEach { entity ->
             when (entity) {
