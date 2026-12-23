@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 private class MapBridge(private val report:(String)->Unit) {
  @JavascriptInterface fun ready(){report("Peta siap. Geser untuk pan, gunakan tombol +/− untuk zoom.")}
  @JavascriptInterface fun failed(message:String){report(message)}
+ @JavascriptInterface fun tileStatus(message:String){report(message)}
 }
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable fun MapWorkspaceScreen(onBack:()->Unit){
@@ -38,7 +39,7 @@ private class MapBridge(private val report:(String)->Unit) {
  Column(Modifier.fillMaxSize().padding(p).background(Color(0xFF0D1518)).verticalScroll(rememberScrollState()).padding(12.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
  Text("PETA DASAR • OPENSTREETMAP",color=Color.White,style=MaterialTheme.typography.titleMedium)
  AndroidView(factory={ctx->WebView(ctx).apply{
- settings.javaScriptEnabled=true;settings.domStorageEnabled=true;settings.loadsImagesAutomatically=true
+ settings.javaScriptEnabled=true;settings.domStorageEnabled=true;settings.loadsImagesAutomatically=true;settings.blockNetworkImage=false;settings.cacheMode=android.webkit.WebSettings.LOAD_DEFAULT
  setBackgroundColor(android.graphics.Color.rgb(18,28,32));webChromeClient=WebChromeClient();webViewClient=WebViewClient()
  addJavascriptInterface(MapBridge{status=it},"Blay")
  loadDataWithBaseURL("https://localhost/",mapHtml,"text/html","UTF-8",null);web=this
@@ -72,7 +73,7 @@ const root=document.getElementById('map');let lon=110.3695,lat=-7.7956,z=14,laye
 function project(lon,lat,z){let n=Math.pow(2,z);let x=(lon+180)/360*n*256;let r=lat*Math.PI/180;let y=(1-Math.log(Math.tan(r)+1/Math.cos(r))/Math.PI)/2*n*256;return [x,y]}
 function unproject(x,y,z){let n=Math.pow(2,z),lon=x/(256*n)*360-180,lat=Math.atan(Math.sinh(Math.PI*(1-2*y/(256*n))))*180/Math.PI;return [lon,lat]}
 function render(){root.querySelectorAll('.tile,.overlay').forEach(e=>e.remove());let w=root.clientWidth,h=root.clientHeight,c=project(lon,lat,z),sx=c[0]-w/2,sy=c[1]-h/2,tx=Math.floor(sx/256),ty=Math.floor(sy/256),nx=Math.ceil(w/256)+2,ny=Math.ceil(h/256)+2,n=Math.pow(2,z);
-for(let iy=0;iy<ny;iy++)for(let ix=0;ix<nx;ix++){let xx=tx+ix,yy=ty+iy;if(yy<0||yy>=n)continue;let img=document.createElement('img');img.className='tile';img.draggable=false;img.src=layer==='satellite'?'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/'+z+'/'+yy+'/'+((xx%n+n)%n):'https://'+['a','b','c'][(xx+yy)%3]+'.tile.openstreetmap.org/'+z+'/'+((xx%n+n)%n)+'/'+yy+'.png';img.style.left=(xx*256-sx)+'px';img.style.top=(yy*256-sy)+'px';root.appendChild(img)}
+for(let iy=0;iy<ny;iy++)for(let ix=0;ix<nx;ix++){let xx=tx+ix,yy=ty+iy;if(yy<0||yy>=n)continue;let img=document.createElement('img');img.className='tile';img.draggable=false;img.onerror=()=>{if(window.Blay)Blay.tileStatus('Tile peta gagal dimuat. Periksa internet atau layanan peta.');};img.src=layer==='satellite'?'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/'+z+'/'+yy+'/'+((xx%n+n)%n):'https://'+['a','b','c'][(xx+yy)%3]+'.tile.openstreetmap.org/'+z+'/'+((xx%n+n)%n)+'/'+yy+'.png';img.style.left=(xx*256-sx)+'px';img.style.top=(yy*256-sy)+'px';root.appendChild(img)}
 if(overlay){let a=project(overlayBounds.w,overlayBounds.n,z),b=project(overlayBounds.e,overlayBounds.s,z),im=document.createElement('img');im.className='overlay';im.src=overlay;im.style.left=(a[0]-sx)+'px';im.style.top=(a[1]-sy)+'px';im.style.width=(b[0]-a[0])+'px';im.style.height=(b[1]-a[1])+'px';root.appendChild(im)}
 document.getElementById('credit').textContent=layer==='satellite'?'Imagery © Esri':'© OpenStreetMap contributors'}
 function setLayer(v){layer=v;render();document.getElementById('credit').textContent=v==='satellite'?'Imagery © Esri':'© OpenStreetMap contributors'}
