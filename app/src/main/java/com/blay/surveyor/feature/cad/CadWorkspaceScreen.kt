@@ -51,6 +51,28 @@ private fun snapCadPoint(point:Offset,drawing:CadDrawing,viewport:CadViewport,wi
  val nearest=candidates.minByOrNull{candidate->val sx=width/2f+viewport.offsetX+candidate.x.toFloat()*viewport.scale;val sy=height/2f+viewport.offsetY-candidate.y.toFloat()*viewport.scale;kotlin.math.hypot(sx-point.x,sy-point.y)}
  return if(nearest!=null){val sx=width/2f+viewport.offsetX+nearest.x.toFloat()*viewport.scale;val sy=height/2f+viewport.offsetY-nearest.y.toFloat()*viewport.scale;if(kotlin.math.hypot(sx-point.x,sy-point.y)<=18f)nearest else viewport.screenToWorld(point.x,point.y,width,height)}else viewport.screenToWorld(point.x,point.y,width,height)
 }
+private fun segmentDistance(px:Float,py:Float,ax:Float,ay:Float,bx:Float,by:Float):Float {
+ val dx=bx-ax;val dy=by-ay;val length=dx*dx+dy*dy
+ val t=if(length<=0f)0f else (((px-ax)*dx+(py-ay)*dy)/length).coerceIn(0f,1f)
+ return kotlin.math.hypot(px-(ax+t*dx),py-(ay+t*dy))
+}
+private fun hitTestCad(point:Offset,drawing:CadDrawing,viewport:CadViewport,width:Float,height:Float):Int {
+ fun screen(p:CadPoint)=Offset(width/2f+viewport.offsetX+p.x.toFloat()*viewport.scale,height/2f+viewport.offsetY-p.y.toFloat()*viewport.scale)
+ fun dist(a:CadPoint,b:CadPoint)=segmentDistance(point.x,point.y,screen(a).x,screen(a).y,screen(b).x,screen(b).y)
+ var best=-1;var bestDistance=18f
+ drawing.entities.forEachIndexed{index,e->
+  if(drawing.layers.firstOrNull{it.name==e.layer}?.visible==false)return@forEachIndexed
+  val d=when(e){
+   is CadEntity.Point->{val p=screen(e.position);kotlin.math.hypot(point.x-p.x,point.y-p.y)}
+   is CadEntity.Line->dist(e.start,e.end)
+   is CadEntity.Circle->{val p=screen(e.center);kotlin.math.abs(kotlin.math.hypot(point.x-p.x,point.y-p.y)-e.radius.toFloat()*viewport.scale)}
+   is CadEntity.Polyline->{if(e.points.size<2)Float.POSITIVE_INFINITY else {var value=Float.POSITIVE_INFINITY;e.points.zipWithNext().forEach{(a,b)->value=minOf(value,dist(a,b))};if(e.closed&&e.points.size>2)value=minOf(value,dist(e.points.last(),e.points.first()));value}}
+  }
+  if(d<bestDistance){bestDistance=d;best=index}
+ }
+ return best
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable fun CadWorkspaceScreen(onBack:()->Unit){
  val context=LocalContext.current
@@ -130,7 +152,7 @@ private fun snapCadPoint(point:Offset,drawing:CadDrawing,viewport:CadViewport,wi
      "POLYLINE"->{polylinePoints=polylinePoints+w;message="POLYLINE vertices: "+polylinePoints.size}
      "RECT"->{val a=pending;if(a==null){pending=w;message="RECT: pick opposite corner"}else{val pts=listOf(a,CadPoint(w.x,a.y),w,CadPoint(a.x,w.y));undoStack=undoStack+drawing;drawing=drawing.copy(entities=drawing.entities+CadEntity.Polyline(pts,true,activeLayer));pending=null;message="Rectangle created"}}
      "MEASURE"->{val a=measureStart;if(a==null){measureStart=w;message="MEASURE: pick second point"}else{val d=kotlin.math.hypot(w.x-a.x,w.y-a.y);message="DISTANCE: "+d+" drawing units";measureStart=null}}
-     "SELECT"->{val nearest=drawing.entities.indices.minByOrNull{i->val e=drawing.entities[i];val q=when(e){is CadEntity.Point->e.position;is CadEntity.Line->CadPoint((e.start.x+e.end.x)/2,(e.start.y+e.end.y)/2);is CadEntity.Circle->e.center;is CadEntity.Polyline->e.points.firstOrNull()?:CadPoint(1e99,1e99)};kotlin.math.hypot(q.x-w.x,q.y-w.y)};selectedIndex=nearest?:-1;message=if(nearest==null)"No entities" else "Selected object #"+(nearest+1)}
+     "SELECT"->{selectedIndex=hitTestCad(p,drawing,viewport,size.width.toFloat(),size.height.toFloat());message=if(selectedIndex<0)"No object within selection tolerance" else "Selected object #"+(selectedIndex+1)}
      "MOVE","COPY","ROTATE"->{if(drawing.entities.getOrNull(selectedIndex)==null)message="Pilih objek dulu dengan SELECT" else {modifyValue="1";modifyY="0";modifyDialog=true}}
      "CIRCLE"->{val a=pending;if(a==null){pending=w;message="CIRCLE: pick radius"}else{val r=kotlin.math.hypot(w.x-a.x,w.y-a.y);undoStack=undoStack+drawing;drawing=drawing.copy(entities=drawing.entities+CadEntity.Circle(a,r,activeLayer));pending=null;message="CIRCLE created"}}
      "ERASE"->{val i=drawing.entities.indexOfLast{e->val q=when(e){is CadEntity.Point->e.position;is CadEntity.Line->e.start;is CadEntity.Circle->e.center;is CadEntity.Polyline->e.points.firstOrNull()?:CadPoint(1e99,1e99)};kotlin.math.hypot(q.x-w.x,q.y-w.y)<10.0/viewport.scale};if(i>=0){undoStack=undoStack+drawing;drawing=drawing.copy(entities=drawing.entities.toMutableList().also{it.removeAt(i)})};message=if(i>=0)"Object erased" else "No object near cursor"}
@@ -145,12 +167,12 @@ private fun snapCadPoint(point:Offset,drawing:CadDrawing,viewport:CadViewport,wi
    var y=(size.height/2+viewport.offsetY)%step;while(y<size.height){drawLine(Color(0xFF1B2A32),Offset(0f,y),Offset(size.width,y));y+=step}
    val origin=Offset(size.width/2+viewport.offsetX,size.height/2+viewport.offsetY)
    fun s(p:CadPoint)=Offset(origin.x+p.x.toFloat()*viewport.scale,origin.y-p.y.toFloat()*viewport.scale)
-   drawing.entities.filter{entity->drawing.layers.firstOrNull{it.name==entity.layer}?.visible!=false}.forEach{e->when(e){
-    is CadEntity.Line->drawLine(green,s(e.start),s(e.end),2f)
-    is CadEntity.Polyline->{e.points.zipWithNext().forEach{(a,b)->drawLine(green,s(a),s(b),2f)};if(e.closed&&e.points.size>2)drawLine(green,s(e.points.last()),s(e.points.first()),2f)}
+   drawing.entities.forEachIndexed{index,e->if(drawing.layers.firstOrNull{it.name==e.layer}?.visible!=false){val entityColor=if(index==selectedIndex)Color(0xFFFFC857)else green;when(e){
+    is CadEntity.Line->drawLine(entityColor,s(e.start),s(e.end),if(index==selectedIndex)4f else 2f)
+    is CadEntity.Polyline->{e.points.zipWithNext().forEach{(a,b)->drawLine(entityColor,s(a),s(b),if(index==selectedIndex)4f else 2f)};if(e.closed&&e.points.size>2)drawLine(entityColor,s(e.points.last()),s(e.points.first()),if(index==selectedIndex)4f else 2f)}
     is CadEntity.Point->{val p=s(e.position);drawCircle(Color(0xFFFFD166),4f,p);drawLine(Color(0xFFFFD166),Offset(p.x-8,p.y),Offset(p.x+8,p.y));drawLine(Color(0xFFFFD166),Offset(p.x,p.y-8),Offset(p.x,p.y+8))}
-    is CadEntity.Circle->drawCircle(green,(e.radius.toFloat()*viewport.scale).coerceAtLeast(1f),s(e.center),style=Stroke(2f))
-   }}
+    is CadEntity.Circle->drawCircle(entityColor,(e.radius.toFloat()*viewport.scale).coerceAtLeast(1f),s(e.center),style=Stroke(if(index==selectedIndex)4f else 2f))
+   }}}
    if(polylinePoints.size>=2)polylinePoints.zipWithNext().forEach{(a,b)->drawLine(Color(0xFFFFD166),s(a),s(b),2f)}
    polylinePoints.forEach{drawCircle(Color(0xFFFFD166),4f,s(it))}
    pending?.let{drawCircle(Color.Red,7f,s(it))}
