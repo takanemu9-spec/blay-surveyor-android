@@ -89,7 +89,7 @@ private val green=Color(0xFFB7F34A)
   }
   Row(verticalAlignment=Alignment.CenterVertically){ Text("Layer: "+activeLayer,color=green,style=MaterialTheme.typography.labelSmall); TextButton(onClick={layerDialog=true}){Text("LAYERS")}; TextButton(onClick={if(undoStack.isNotEmpty()){drawing=undoStack.last();undoStack=undoStack.dropLast(1);message="Undo complete"}else message="Nothing to undo"}){Text("UNDO")} }
   if(tool=="POLYLINE" && polylinePoints.isNotEmpty()){
-   TextButton(onClick={if(polylinePoints.size>=2){drawing=drawing.copy(entities=drawing.entities+CadEntity.Polyline(polylinePoints));message="Polyline created"}else message="Polyline needs at least 2 points";polylinePoints=emptyList()}){Text("FINISH POLYLINE",color=green)}
+   TextButton(onClick={if(polylinePoints.size>=2){undoStack=undoStack+drawing;drawing=drawing.copy(entities=drawing.entities+CadEntity.Polyline(polylinePoints,false,activeLayer));message="Polyline created"}else message="Polyline needs at least 2 points";polylinePoints=emptyList()}){Text("FINISH POLYLINE",color=green)}
   }
   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly,verticalAlignment=Alignment.CenterVertically){
    IconButton(onClick={viewport=viewport.zoom(1.25f)}){Icon(Icons.Default.ZoomIn,"Zoom in",tint=Color.White)}
@@ -105,14 +105,14 @@ private val green=Color(0xFFB7F34A)
     cursor=p
     val w=viewport.screenToWorld(p.x,p.y,size.width.toFloat(),size.height.toFloat())
     when(tool){
-     "LINE"->{val a=pending;if(a==null){pending=w;message="LINE: pick endpoint"}else{drawing=drawing.copy(entities=drawing.entities+CadEntity.Line(a,w));pending=null;message="LINE created"}}
-     "POINT"->{drawing=drawing.copy(entities=drawing.entities+CadEntity.Point(w));message="POINT created"}
+     "LINE"->{val a=pending;if(a==null){pending=w;message="LINE: pick endpoint"}else{undoStack=undoStack+drawing;drawing=drawing.copy(entities=drawing.entities+CadEntity.Line(a,w,activeLayer));pending=null;message="LINE created"}}
+     "POINT"->{undoStack=undoStack+drawing;drawing=drawing.copy(entities=drawing.entities+CadEntity.Point(w,activeLayer));message="POINT created"}
      "POLYLINE"->{polylinePoints=polylinePoints+w;message="POLYLINE vertices: "+polylinePoints.size}
-     "RECT"->{val a=pending;if(a==null){pending=w;message="RECT: pick opposite corner"}else{val pts=listOf(a,CadPoint(w.x,a.y),w,CadPoint(a.x,w.y));drawing=drawing.copy(entities=drawing.entities+CadEntity.Polyline(pts,true));pending=null;message="Rectangle created"}}
+     "RECT"->{val a=pending;if(a==null){pending=w;message="RECT: pick opposite corner"}else{val pts=listOf(a,CadPoint(w.x,a.y),w,CadPoint(a.x,w.y));undoStack=undoStack+drawing;drawing=drawing.copy(entities=drawing.entities+CadEntity.Polyline(pts,true,activeLayer));pending=null;message="Rectangle created"}}
      "MEASURE"->{val a=measureStart;if(a==null){measureStart=w;message="MEASURE: pick second point"}else{val d=kotlin.math.hypot(w.x-a.x,w.y-a.y);message="DISTANCE: "+d+" drawing units";measureStart=null}}
      "SELECT"->{val nearest=drawing.entities.minByOrNull{e->val q=when(e){is CadEntity.Point->e.position;is CadEntity.Line->CadPoint((e.start.x+e.end.x)/2,(e.start.y+e.end.y)/2);is CadEntity.Circle->e.center;is CadEntity.Polyline->e.points.firstOrNull()?:CadPoint(1e99,1e99)};kotlin.math.hypot(q.x-w.x,q.y-w.y)};message=if(nearest==null)"No entities" else "Selected: "+nearest::class.simpleName}
-     "CIRCLE"->{val a=pending;if(a==null){pending=w;message="CIRCLE: pick radius"}else{val r=kotlin.math.hypot(w.x-a.x,w.y-a.y);drawing=drawing.copy(entities=drawing.entities+CadEntity.Circle(a,r));pending=null;message="CIRCLE created"}}
-     "ERASE"->{val i=drawing.entities.indexOfLast{e->val q=when(e){is CadEntity.Point->e.position;is CadEntity.Line->e.start;is CadEntity.Circle->e.center;is CadEntity.Polyline->e.points.firstOrNull()?:CadPoint(1e99,1e99)};kotlin.math.hypot(q.x-w.x,q.y-w.y)<10.0/viewport.scale};if(i>=0)drawing=drawing.copy(entities=drawing.entities.toMutableList().also{it.removeAt(i)});message=if(i>=0)"Object erased" else "No object near cursor"}
+     "CIRCLE"->{val a=pending;if(a==null){pending=w;message="CIRCLE: pick radius"}else{val r=kotlin.math.hypot(w.x-a.x,w.y-a.y);undoStack=undoStack+drawing;drawing=drawing.copy(entities=drawing.entities+CadEntity.Circle(a,r,activeLayer));pending=null;message="CIRCLE created"}}
+     "ERASE"->{val i=drawing.entities.indexOfLast{e->val q=when(e){is CadEntity.Point->e.position;is CadEntity.Line->e.start;is CadEntity.Circle->e.center;is CadEntity.Polyline->e.points.firstOrNull()?:CadPoint(1e99,1e99)};kotlin.math.hypot(q.x-w.x,q.y-w.y)<10.0/viewport.scale};if(i>=0){undoStack=undoStack+drawing;drawing=drawing.copy(entities=drawing.entities.toMutableList().also{it.removeAt(i)})};message=if(i>=0)"Object erased" else "No object near cursor"}
      else->message="Drag to pan • pinch to zoom"
     }
    }}
