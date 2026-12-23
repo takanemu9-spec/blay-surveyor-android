@@ -37,12 +37,12 @@ private class MapBridge(private val report:(String)->Unit) {
  Scaffold(containerColor=Color(0xFF0D1518),topBar={TopAppBar(title={Text("BLAY MAP ENGINE",color=Color.White)},navigationIcon={TextButton(onClick=onBack){Text("Kembali",color=Color(0xFFB7F34A))}},colors=TopAppBarDefaults.topAppBarColors(containerColor=Color(0xFF17232B)))}){p->
  Column(Modifier.fillMaxSize().padding(p).background(Color(0xFF0D1518)).verticalScroll(rememberScrollState()).padding(12.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
  Text("PETA DASAR • OPENSTREETMAP",color=Color.White,style=MaterialTheme.typography.titleMedium)
- AndroidView(Modifier.fillMaxWidth().height(390.dp),factory={ctx->WebView(ctx).apply{
+ AndroidView(factory={ctx->WebView(ctx).apply{
  settings.javaScriptEnabled=true;settings.domStorageEnabled=true;settings.loadsImagesAutomatically=true
  setBackgroundColor(android.graphics.Color.rgb(18,28,32));webChromeClient=WebChromeClient();webViewClient=WebViewClient()
  addJavascriptInterface(MapBridge{status=it},"Blay")
  loadDataWithBaseURL("https://localhost/",mapHtml,"text/html","UTF-8",null);web=this
- }},update={web=it})
+ }},modifier=Modifier.fillMaxWidth().height(390.dp),update={web=it})
  Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){Button(onClick={js("setLayer('street')")},modifier=Modifier.weight(1f)){Text("Street / OSM")};OutlinedButton(onClick={js("setLayer('satellite')")},modifier=Modifier.weight(1f)){Text("Satellite")}}
  Button(onClick={picker.launch(arrayOf("image/jpeg","image/png"))},modifier=Modifier.fillMaxWidth()){Text("Impor Orthophoto (JPG / PNG)")}
  Text(status,color=Color(0xFFB7F34A),style=MaterialTheme.typography.bodySmall)
