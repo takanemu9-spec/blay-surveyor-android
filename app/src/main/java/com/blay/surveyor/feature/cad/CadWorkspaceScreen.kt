@@ -46,6 +46,8 @@ private val green=Color(0xFFB7F34A)
  var viewport by remember{mutableStateOf(CadViewport())}
  var tool by remember{mutableStateOf("PAN")}
  var pending by remember{mutableStateOf<CadPoint?>(null)}
+ var polylinePoints by remember{mutableStateOf<List<CadPoint>>(emptyList())}
+ var measureStart by remember{mutableStateOf<CadPoint?>(null)}
  var image by remember{mutableStateOf<android.graphics.Bitmap?>(null)}
  var message by remember{mutableStateOf("Command: READY • tap tool to start")}
  var cursor by remember{mutableStateOf(Offset.Zero)}
@@ -79,7 +81,10 @@ private val green=Color(0xFFB7F34A)
  bottomBar={Surface(color=Color(0xFF17232B)){Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(6.dp)){
   Text(message,color=green,style=MaterialTheme.typography.labelSmall,maxLines=1)
   LazyRow(horizontalArrangement=Arrangement.spacedBy(5.dp)){
-   items(listOf("PAN","LINE","POINT","CIRCLE","ERASE")){t->FilterChip(selected=tool==t,onClick={tool=t;pending=null;message="Tool: "+t},label={Text(t)})}
+   items(listOf("PAN","SELECT","LINE","POLYLINE","RECT","POINT","CIRCLE","MEASURE","ERASE")){t->FilterChip(selected=tool==t,onClick={tool=t;pending=null;measureStart=null;if(t!="POLYLINE")polylinePoints=emptyList();message="Tool: "+t},label={Text(t)})}
+  }
+  if(tool=="POLYLINE" && polylinePoints.isNotEmpty()){
+   TextButton(onClick={if(polylinePoints.size>=2){drawing=drawing.copy(entities=drawing.entities+CadEntity.Polyline(polylinePoints));message="Polyline created"}else message="Polyline needs at least 2 points";polylinePoints=emptyList()}){Text("FINISH POLYLINE",color=green)}
   }
   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly,verticalAlignment=Alignment.CenterVertically){
    IconButton(onClick={viewport=viewport.zoom(1.25f)}){Icon(Icons.Default.ZoomIn,"Zoom in",tint=Color.White)}
@@ -97,6 +102,10 @@ private val green=Color(0xFFB7F34A)
     when(tool){
      "LINE"->{val a=pending;if(a==null){pending=w;message="LINE: pick endpoint"}else{drawing=drawing.copy(entities=drawing.entities+CadEntity.Line(a,w));pending=null;message="LINE created"}}
      "POINT"->{drawing=drawing.copy(entities=drawing.entities+CadEntity.Point(w));message="POINT created"}
+     "POLYLINE"->{polylinePoints=polylinePoints+w;message="POLYLINE vertices: "+polylinePoints.size}
+     "RECT"->{val a=pending;if(a==null){pending=w;message="RECT: pick opposite corner"}else{val pts=listOf(a,CadPoint(w.x,a.y),w,CadPoint(a.x,w.y));drawing=drawing.copy(entities=drawing.entities+CadEntity.Polyline(pts,true));pending=null;message="Rectangle created"}}
+     "MEASURE"->{val a=measureStart;if(a==null){measureStart=w;message="MEASURE: pick second point"}else{val d=kotlin.math.hypot(w.x-a.x,w.y-a.y);message="DISTANCE: "+d+" drawing units";measureStart=null}}
+     "SELECT"->{val nearest=drawing.entities.minByOrNull{e->val q=when(e){is CadEntity.Point->e.position;is CadEntity.Line->CadPoint((e.start.x+e.end.x)/2,(e.start.y+e.end.y)/2);is CadEntity.Circle->e.center;is CadEntity.Polyline->e.points.firstOrNull()?:CadPoint(1e99,1e99)};kotlin.math.hypot(q.x-w.x,q.y-w.y)};message=if(nearest==null)"No entities" else "Selected: "+nearest::class.simpleName}
      "CIRCLE"->{val a=pending;if(a==null){pending=w;message="CIRCLE: pick radius"}else{val r=kotlin.math.hypot(w.x-a.x,w.y-a.y);drawing=drawing.copy(entities=drawing.entities+CadEntity.Circle(a,r));pending=null;message="CIRCLE created"}}
      "ERASE"->{val i=drawing.entities.indexOfLast{e->val q=when(e){is CadEntity.Point->e.position;is CadEntity.Line->e.start;is CadEntity.Circle->e.center;is CadEntity.Polyline->e.points.firstOrNull()?:CadPoint(1e99,1e99)};kotlin.math.hypot(q.x-w.x,q.y-w.y)<10.0/viewport.scale};if(i>=0)drawing=drawing.copy(entities=drawing.entities.toMutableList().also{it.removeAt(i)});message=if(i>=0)"Object erased" else "No object near cursor"}
      else->message="Drag to pan • pinch to zoom"
@@ -116,7 +125,10 @@ private val green=Color(0xFFB7F34A)
     is CadEntity.Point->{val p=s(e.position);drawCircle(Color(0xFFFFD166),4f,p);drawLine(Color(0xFFFFD166),Offset(p.x-8,p.y),Offset(p.x+8,p.y));drawLine(Color(0xFFFFD166),Offset(p.x,p.y-8),Offset(p.x,p.y+8))}
     is CadEntity.Circle->drawCircle(green,(e.radius.toFloat()*viewport.scale).coerceAtLeast(1f),s(e.center),style=Stroke(2f))
    }}
+   if(polylinePoints.size>=2)polylinePoints.zipWithNext().forEach{(a,b)->drawLine(Color(0xFFFFD166),s(a),s(b),2f)}
+   polylinePoints.forEach{drawCircle(Color(0xFFFFD166),4f,s(it))}
    pending?.let{drawCircle(Color.Red,7f,s(it))}
+   measureStart?.let{drawCircle(Color(0xFFFFD166),6f,s(it))}
    val cx=if(cursor.x>0)cursor.x else size.width/2;val cy=if(cursor.y>0)cursor.y else size.height/2
    drawLine(green.copy(alpha=.72f),Offset(cx,0f),Offset(cx,size.height),1f)
    drawLine(green.copy(alpha=.72f),Offset(0f,cy),Offset(size.width,cy),1f)
@@ -126,7 +138,7 @@ private val green=Color(0xFFB7F34A)
  }
  }
  if(commandOpen)AlertDialog(onDismissRequest={commandOpen=false},title={Text("Command line")},text={OutlinedTextField(command,{command=it},label={Text("LINE / POINT / CIRCLE / PAN / ZOOM / SAVE / OPEN")},singleLine=true)},confirmButton={TextButton(onClick={
-  when(command.trim().uppercase()){"LINE","POINT","CIRCLE","PAN","ERASE"->{tool=command.trim().uppercase();message="Command: "+tool};"ZOOM"->viewport=viewport.zoom(1.5f);"SAVE"->save.launch("blay-drawing.dxf");"OPEN"->open.launch(arrayOf("*/*"));else->message="Unknown command"}
+  when(command.trim().uppercase()){"LINE","POINT","CIRCLE","PAN","ERASE","SELECT","POLYLINE","RECT","MEASURE"->{tool=command.trim().uppercase();pending=null;message="Command: "+tool};"ZOOM"->viewport=viewport.zoom(1.5f);"SAVE"->save.launch("blay-drawing.dxf");"OPEN"->open.launch(arrayOf("*/*"));else->message="Unknown command"}
   command="";commandOpen=false
  }){Text("Run")}},dismissButton={TextButton(onClick={commandOpen=false}){Text("Cancel")}})
 }
