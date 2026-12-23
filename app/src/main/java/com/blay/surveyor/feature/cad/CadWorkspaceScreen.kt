@@ -139,7 +139,30 @@ private val green=Color(0xFFB7F34A)
    drawLine(green.copy(alpha=.72f),Offset(0f,cy),Offset(size.width,cy),1f)
    drawRect(green,Offset(cx-5,cy-5),Size(10f,10f),style=Stroke(1f))
   }
-  Surface(Modifier.align(Alignment.TopStart).padding(8.dp),color=Color(0xAA17232B)){Text("MODEL | "+drawing.entities.size+" ENTITIES | "+tool,Modifier.padding(8.dp),color=green,style=MaterialTheme.typography.labelSmall)}
+  Column(Modifier.align(Alignment.TopCenter).fillMaxWidth()) {
+   Surface(color=Color(0xF0121B22), tonalElevation=3.dp) {
+    LazyRow(Modifier.fillMaxWidth().padding(horizontal=6.dp, vertical=4.dp), horizontalArrangement=Arrangement.spacedBy(4.dp), verticalAlignment=Alignment.CenterVertically) {
+     item { Text("Model", Modifier.padding(horizontal=12.dp, vertical=8.dp), color=green, style=MaterialTheme.typography.labelMedium) }
+     item { Text(drawing.sourceName.take(22), Modifier.padding(horizontal=12.dp, vertical=8.dp), color=Color.LightGray, style=MaterialTheme.typography.labelMedium, maxLines=1) }
+     item { Text("+", Modifier.padding(horizontal=12.dp, vertical=5.dp), color=green, style=MaterialTheme.typography.titleMedium) }
+    }
+   }
+   Surface(color=Color(0xE817232B)) {
+    LazyRow(Modifier.fillMaxWidth().padding(horizontal=5.dp, vertical=5.dp), horizontalArrangement=Arrangement.spacedBy(5.dp), verticalAlignment=Alignment.CenterVertically) {
+     items(listOf("SELECT","PAN","LINE","POLYLINE","POINT","CIRCLE","RECT","MEASURE","ERASE")) { name ->
+      val icon = when(name) { "SELECT"->Icons.Default.NearMe; "PAN"->Icons.Default.PanTool; "LINE"->Icons.Default.ShowChart; "POLYLINE"->Icons.Default.Timeline; "POINT"->Icons.Default.AddLocationAlt; "CIRCLE"->Icons.Default.Circle; "RECT"->Icons.Default.CropSquare; "MEASURE"->Icons.Default.Straighten; else->Icons.Default.Delete }
+      FilledTonalIconButton(onClick={tool=name;pending=null;measureStart=null;message="Tool: "+name}, modifier=Modifier.size(42.dp), colors=IconButtonDefaults.filledTonalIconButtonColors(containerColor=if(tool==name) green else Color(0xFF263943), contentColor=if(tool==name) Color(0xFF101820) else Color.White)) { Icon(icon, contentDescription=name) }
+     }
+     item { IconButton(onClick={layerDialog=true}) { Icon(Icons.Default.Layers, "Layers", tint=green) } }
+    }
+   }
+  }
+  Surface(Modifier.align(Alignment.BottomStart).padding(8.dp),color=Color(0xDD17232B),shape=MaterialTheme.shapes.small) {
+   Column(Modifier.padding(horizontal=9.dp, vertical=6.dp)) {
+    Text("MODEL SPACE", color=green, style=MaterialTheme.typography.labelSmall)
+    Text(drawing.entities.size.toString()+" objects • "+drawing.layers.size+" layers", color=Color.LightGray, style=MaterialTheme.typography.labelSmall)
+   }
+  }
  }
  }
  if(layerDialog)AlertDialog(onDismissRequest={layerDialog=false},title={Text("Layer manager")},text={Column{drawing.layers.forEach{layer->Row(verticalAlignment=Alignment.CenterVertically){RadioButton(selected=activeLayer==layer.name,onClick={activeLayer=layer.name});Text(layer.name);Checkbox(checked=layer.visible,onCheckedChange={visible->drawing=drawing.copy(layers=drawing.layers.map{if(it.name==layer.name)it.copy(visible=visible)else it})})}};OutlinedTextField(newLayerName,{newLayerName=it},label={Text("New layer name")},singleLine=true)}},confirmButton={TextButton(onClick={val n=newLayerName.trim();if(n.isNotEmpty()&&drawing.layers.none{it.name.equals(n,true)}){drawing=drawing.copy(layers=drawing.layers+com.blay.surveyor.cad.model.CadLayer(n));activeLayer=n;message="Layer created"};newLayerName="";layerDialog=false}){Text("Add layer")}},dismissButton={TextButton(onClick={layerDialog=false}){Text("Close")}})
