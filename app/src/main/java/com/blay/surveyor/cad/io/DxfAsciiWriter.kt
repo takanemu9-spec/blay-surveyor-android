@@ -6,7 +6,7 @@ import com.blay.surveyor.cad.model.CadEntity
 object DxfAsciiWriter {
     fun write(drawing: CadDrawing): String = buildString {
         appendLine("0"); appendLine("SECTION"); appendLine("2"); appendLine("HEADER")
-        appendLine("9"); appendLine("\\$INSUNITS"); appendLine("70"); appendLine("0")
+        appendLine("9"); appendLine("$" + "INSUNITS"); appendLine("70"); appendLine("0")
         appendLine("0"); appendLine("ENDSEC")
         appendLine("0"); appendLine("SECTION"); appendLine("2"); appendLine("ENTITIES")
         drawing.entities.forEach { entity ->
