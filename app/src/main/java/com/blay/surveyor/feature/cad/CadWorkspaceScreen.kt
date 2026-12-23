@@ -58,8 +58,8 @@ private val green=Color(0xFFB7F34A)
   if(uri!=null)runCatching{
    val name=context.contentResolver.query(uri,arrayOf(OpenableColumns.DISPLAY_NAME),null,null,null)?.use{c->if(c.moveToFirst())c.getString(0) else "drawing.dxf"}?:"drawing.dxf"
    val bytes=context.contentResolver.openInputStream(uri)?.use{it.readBytes()}?:error("File tidak terbaca")
-   if(name.endsWith(".dwg",true)){val r=CadFileAdapter.importDwg(bytes,name);if(r is com.blay.surveyor.cad.io.CadImportResult.Unsupported)error(r.message)}
-   DxfAsciiReader.read(bytes.toString(Charsets.UTF_8),name)
+   if(name.endsWith(".dwg",true)){val r=CadFileAdapter.importDwg(bytes,name);if(r is com.blay.surveyor.cad.io.CadImportResult.Unsupported)error(r.message);else (r as com.blay.surveyor.cad.io.CadImportResult.Success).drawing}
+   else {require(name.endsWith(".dxf",true)){"Format belum didukung. Saat ini BLAY CAD hanya membaca DXF ASCII; DWG native belum tersedia."};DxfAsciiReader.read(bytes.toString(Charsets.UTF_8),name)}
   }.onSuccess{drawing=it;viewport=CadViewport();message=it.entities.size.toString()+" entities loaded"}.onFailure{message="Open error: "+it.message}
  }
  val pickImage=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
