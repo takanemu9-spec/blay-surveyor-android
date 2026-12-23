@@ -7,7 +7,7 @@ plugins {
 
 android {
     namespace = "com.blay.surveyor"
-    compileSdk = 37
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.blay.surveyor"
