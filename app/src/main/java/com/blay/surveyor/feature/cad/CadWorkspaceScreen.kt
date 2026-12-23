@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -50,6 +51,18 @@ private fun snapCadPoint(point:Offset,drawing:CadDrawing,viewport:CadViewport,wi
  }}
  val nearest=candidates.minByOrNull{candidate->val sx=width/2f+viewport.offsetX+candidate.x.toFloat()*viewport.scale;val sy=height/2f+viewport.offsetY-candidate.y.toFloat()*viewport.scale;kotlin.math.hypot(sx-point.x,sy-point.y)}
  return if(nearest!=null){val sx=width/2f+viewport.offsetX+nearest.x.toFloat()*viewport.scale;val sy=height/2f+viewport.offsetY-nearest.y.toFloat()*viewport.scale;if(kotlin.math.hypot(sx-point.x,sy-point.y)<=18f)nearest else viewport.screenToWorld(point.x,point.y,width,height)}else viewport.screenToWorld(point.x,point.y,width,height)
+}
+private fun fitCadViewport(drawing:CadDrawing,width:Float,height:Float,current:CadViewport):CadViewport {
+ val visible=drawing.entities.filter{e->drawing.layers.firstOrNull{it.name==e.layer}?.visible!=false}
+ if(visible.isEmpty()||width<=0f||height<=0f)return CadViewport()
+ var minX=Double.POSITIVE_INFINITY;var minY=Double.POSITIVE_INFINITY;var maxX=Double.NEGATIVE_INFINITY;var maxY=Double.NEGATIVE_INFINITY
+ fun add(p:CadPoint,r:Double=0.0){minX=minOf(minX,p.x-r);maxX=maxOf(maxX,p.x+r);minY=minOf(minY,p.y-r);maxY=maxOf(maxY,p.y+r)}
+ visible.forEach{e->when(e){is CadEntity.Point->add(e.position);is CadEntity.Line->{add(e.start);add(e.end)};is CadEntity.Circle->add(e.center,e.radius);is CadEntity.Polyline->e.points.forEach{add(it)}}}
+ if(!minX.isFinite()||!minY.isFinite())return CadViewport()
+ val spanX=(maxX-minX).coerceAtLeast(1e-6);val spanY=(maxY-minY).coerceAtLeast(1e-6)
+ val scale=minOf((width*.88/spanX).toFloat(),(height*.82/spanY).toFloat()).coerceIn(.0001f,100000f)
+ val centerX=(minX+maxX)/2.0;val centerY=(minY+maxY)/2.0
+ return CadViewport(scale,-centerX.toFloat()*scale,centerY.toFloat()*scale)
 }
 private fun segmentDistance(px:Float,py:Float,ax:Float,ay:Float,bx:Float,by:Float):Float {
  val dx=bx-ax;val dy=by-ay;val length=dx*dx+dy*dy
@@ -98,6 +111,8 @@ private fun hitTestCad(point:Offset,drawing:CadDrawing,viewport:CadViewport,widt
  var modifyDialog by remember{mutableStateOf(false)}
  var modifyValue by remember{mutableStateOf("1")}
  var modifyY by remember{mutableStateOf("0")}
+ var canvasWidth by remember{mutableIntStateOf(0)}
+ var canvasHeight by remember{mutableIntStateOf(0)}
  val save=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/dxf")){uri->
   if(uri!=null)runCatching{context.contentResolver.openOutputStream(uri)?.use{it.write(DxfAsciiWriter.write(drawing).toByteArray())}?:error("File tidak dapat disimpan")}.onSuccess{message="DXF saved"}.onFailure{message="Save error: "+it.message}
  }
@@ -135,13 +150,13 @@ private fun hitTestCad(point:Offset,drawing:CadDrawing,viewport:CadViewport,widt
   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly,verticalAlignment=Alignment.CenterVertically){
    IconButton(onClick={viewport=viewport.zoom(1.25f)}){Icon(Icons.Default.ZoomIn,"Zoom in",tint=Color.White)}
    IconButton(onClick={viewport=viewport.zoom(.8f)}){Icon(Icons.Default.ZoomOut,"Zoom out",tint=Color.White)}
-   IconButton(onClick={viewport=CadViewport()}){Icon(Icons.Default.CenterFocusStrong,"Zoom extents",tint=Color.White)}
+   IconButton(onClick={viewport=fitCadViewport(drawing,canvasWidth.toFloat(),canvasHeight.toFloat(),viewport)}){Icon(Icons.Default.CenterFocusStrong,"Zoom extents",tint=Color.White)}
    IconButton(onClick={drawing=CadDrawing();pending=null;image=null;message="New drawing"}){Icon(Icons.Default.NoteAdd,"New",tint=Color.White)}
   }
  }}}
  ){padding->
  Box(Modifier.fillMaxSize().padding(padding).background(bg)){
-  Canvas(Modifier.fillMaxSize()
+  Canvas(Modifier.fillMaxSize().onSizeChanged{canvasWidth=it.width;canvasHeight=it.height}
    .pointerInput(tool,viewport,drawing){detectTapGestures{p->
     cursor=p
     val raw=viewport.screenToWorld(p.x,p.y,size.width.toFloat(),size.height.toFloat())
