@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   build-debug-apk:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     env:
       MAPS_API_KEY: ${{ secrets.MAPS_API_KEY }}
     steps:
@@ -25,10 +25,12 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
 
       - name: Install Android SDK packages
         run: |
-          sdkmanager --licenses
+          yes | sdkmanager --licenses
           sdkmanager --install "platform-tools" "platforms;android-37" "build-tools;37.0.0"
 
       - name: Set up Gradle
