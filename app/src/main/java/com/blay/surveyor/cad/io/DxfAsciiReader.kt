@@ -2,6 +2,7 @@ package com.blay.surveyor.cad.io
 
 import com.blay.surveyor.cad.model.CadDrawing
 import com.blay.surveyor.cad.model.CadEntity
+import com.blay.surveyor.cad.model.CadLayer
 import com.blay.surveyor.cad.model.CadPoint
 
 /**
@@ -66,6 +67,20 @@ object DxfAsciiReader {
                 }
             } else i++
         }
-        return CadDrawing(entities = entities, sourceName = sourceName)
+        val layers = mutableListOf(CadLayer("0"))
+        var layerIndex = 0
+        while (layerIndex < pairs.size) {
+            if (pairs[layerIndex].code == 0 && pairs[layerIndex].value.equals("LAYER", true)) {
+                val data = mutableListOf<PairCode>()
+                layerIndex++
+                while (layerIndex < pairs.size && pairs[layerIndex].code != 0) data += pairs[layerIndex++]
+                val name = data.lastOrNull { it.code == 2 }?.value
+                val flags = data.lastOrNull { it.code == 70 }?.value?.toIntOrNull() ?: 0
+                if (!name.isNullOrBlank() && layers.none { it.name.equals(name, true) }) {
+                    layers += CadLayer(name, visible = (flags and 1) == 0)
+                }
+            } else layerIndex++
+        }
+        return CadDrawing(entities = entities, layers = layers, sourceName = sourceName)
     }
 }
