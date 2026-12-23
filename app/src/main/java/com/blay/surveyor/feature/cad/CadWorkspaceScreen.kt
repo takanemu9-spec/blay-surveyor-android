@@ -40,7 +40,7 @@ import kotlin.math.roundToInt
 private val bg=Color(0xFF080D11)
 private val green=Color(0xFFB7F34A)
 
-private fun snapCadPoint(point:CadPoint,drawing:CadDrawing,viewport:CadViewport,width:Float,height:Float):CadPoint {
+private fun snapCadPoint(point:Offset,drawing:CadDrawing,viewport:CadViewport,width:Float,height:Float):CadPoint {
  val candidates=mutableListOf<CadPoint>()
  drawing.entities.forEach{entity->when(entity){
   is CadEntity.Point->candidates.add(entity.position)
