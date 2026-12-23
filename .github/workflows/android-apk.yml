@@ -13,6 +13,8 @@ jobs:
     runs-on: ubuntu-24.04
     env:
       MAPS_API_KEY: ${{ secrets.MAPS_API_KEY }}
+      ANDROID_HOME: /usr/local/lib/android/sdk
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
@@ -23,14 +25,12 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
       - name: Install Android SDK packages
         shell: bash
         run: |
-          yes | sdkmanager --licenses >/dev/null
-          sdkmanager --install "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/16.0/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses >/dev/null
+          "$SDKMANAGER" --install "platform-tools" "platforms;android-36" "build-tools;36.0.0"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -38,10 +38,11 @@ jobs:
           gradle-version: '8.13'
 
       - name: Verify Android SDK
+        shell: bash
         run: |
-          sdkmanager --list_installed
           test -d "$ANDROID_HOME/platforms/android-36"
           test -d "$ANDROID_HOME/build-tools/36.0.0"
+          echo "Android SDK packages are ready"
 
       - name: Build debug APK
         run: gradle --no-daemon :app:assembleDebug --stacktrace
