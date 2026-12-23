@@ -48,6 +48,10 @@ private val green=Color(0xFFB7F34A)
  var pending by remember{mutableStateOf<CadPoint?>(null)}
  var polylinePoints by remember{mutableStateOf<List<CadPoint>>(emptyList())}
  var measureStart by remember{mutableStateOf<CadPoint?>(null)}
+ var undoStack by remember{mutableStateOf<List<CadDrawing>>(emptyList())}
+ var layerDialog by remember{mutableStateOf(false)}
+ var newLayerName by remember{mutableStateOf("")}
+ var activeLayer by remember{mutableStateOf("0")}
  var image by remember{mutableStateOf<android.graphics.Bitmap?>(null)}
  var message by remember{mutableStateOf("Command: READY • tap tool to start")}
  var cursor by remember{mutableStateOf(Offset.Zero)}
@@ -83,6 +87,7 @@ private val green=Color(0xFFB7F34A)
   LazyRow(horizontalArrangement=Arrangement.spacedBy(5.dp)){
    items(listOf("PAN","SELECT","LINE","POLYLINE","RECT","POINT","CIRCLE","MEASURE","ERASE")){t->FilterChip(selected=tool==t,onClick={tool=t;pending=null;measureStart=null;if(t!="POLYLINE")polylinePoints=emptyList();message="Tool: "+t},label={Text(t)})}
   }
+  Row(verticalAlignment=Alignment.CenterVertically){ Text("Layer: "+activeLayer,color=green,style=MaterialTheme.typography.labelSmall); TextButton(onClick={layerDialog=true}){Text("LAYERS")}; TextButton(onClick={if(undoStack.isNotEmpty()){drawing=undoStack.last();undoStack=undoStack.dropLast(1);message="Undo complete"}else message="Nothing to undo"}){Text("UNDO")} }
   if(tool=="POLYLINE" && polylinePoints.isNotEmpty()){
    TextButton(onClick={if(polylinePoints.size>=2){drawing=drawing.copy(entities=drawing.entities+CadEntity.Polyline(polylinePoints));message="Polyline created"}else message="Polyline needs at least 2 points";polylinePoints=emptyList()}){Text("FINISH POLYLINE",color=green)}
   }
@@ -137,6 +142,7 @@ private val green=Color(0xFFB7F34A)
   Surface(Modifier.align(Alignment.TopStart).padding(8.dp),color=Color(0xAA17232B)){Text("MODEL | "+drawing.entities.size+" ENTITIES | "+tool,Modifier.padding(8.dp),color=green,style=MaterialTheme.typography.labelSmall)}
  }
  }
+ if(layerDialog)AlertDialog(onDismissRequest={layerDialog=false},title={Text("Layer manager")},text={Column{drawing.layers.forEach{layer->Row(verticalAlignment=Alignment.CenterVertically){RadioButton(selected=activeLayer==layer.name,onClick={activeLayer=layer.name});Text(layer.name)}};OutlinedTextField(newLayerName,{newLayerName=it},label={Text("New layer name")},singleLine=true)}},confirmButton={TextButton(onClick={val n=newLayerName.trim();if(n.isNotEmpty()&&drawing.layers.none{it.name.equals(n,true)}){drawing=drawing.copy(layers=drawing.layers+com.blay.surveyor.cad.model.CadLayer(n));activeLayer=n;message="Layer created"};newLayerName="";layerDialog=false}){Text("Add layer")}},dismissButton={TextButton(onClick={layerDialog=false}){Text("Close")}})
  if(commandOpen)AlertDialog(onDismissRequest={commandOpen=false},title={Text("Command line")},text={OutlinedTextField(command,{command=it},label={Text("LINE / POINT / CIRCLE / PAN / ZOOM / SAVE / OPEN")},singleLine=true)},confirmButton={TextButton(onClick={
   when(command.trim().uppercase()){"LINE","POINT","CIRCLE","PAN","ERASE","SELECT","POLYLINE","RECT","MEASURE"->{tool=command.trim().uppercase();pending=null;message="Command: "+tool};"ZOOM"->viewport=viewport.zoom(1.5f);"SAVE"->save.launch("blay-drawing.dxf");"OPEN"->open.launch(arrayOf("*/*"));else->message="Unknown command"}
   command="";commandOpen=false
