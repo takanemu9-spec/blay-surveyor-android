@@ -34,7 +34,7 @@ private val tools=listOf(
  var selected by remember{mutableStateOf<Tool?>(null)}
  if(cad){CadWorkspaceScreen{cad=false};return}
  if(map){MapWorkspaceScreen{map=false};return}
- selected?.let{t->Scaffold(topBar={TopAppBar(title={Text(t.name)},navigationIcon={TextButton(onClick={selected=null}){Text("Kembali")}})}){p->
+ if(selected!=null){ val t=selected!!; Scaffold(topBar={TopAppBar(title={Text(t.name)},navigationIcon={TextButton(onClick={selected=null}){Text("Kembali")}})}){p->
   Column(Modifier.fillMaxSize().padding(p).padding(20.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
    Icon(t.icon,null,tint=MaterialTheme.colorScheme.primary,modifier=Modifier.size(48.dp))
    Text(t.name,style=MaterialTheme.typography.headlineSmall);Text(t.detail)

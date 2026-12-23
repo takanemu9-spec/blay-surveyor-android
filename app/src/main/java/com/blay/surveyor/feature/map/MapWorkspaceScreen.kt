@@ -56,8 +56,10 @@ fun MapWorkspaceScreen(onBack: () -> Unit) {
                 val bitmap = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
                     ?: error("Gambar tidak dapat dibaca.")
                 map.clear()
+                val bounds = LatLngBounds(LatLng(s, w), LatLng(n, e))
                 map.addGroundOverlay(GroundOverlayOptions().image(BitmapDescriptorFactory.fromBitmap(bitmap))
-                    .positionFromBounds(LatLngBounds(LatLng(s, w), LatLng(n, e))).transparency(0.12f))
+                    .positionFromBounds(bounds).transparency(0.08f))
+                map.animateCamera(CameraUpdateFactory.newLatLngBounds(bounds, 48))
             }.onSuccess { status = "Orthophoto terpasang pada batas WGS84." }
              .onFailure { status = "Orthophoto gagal dipasang: ${it.message}" }
         }
