@@ -9,6 +9,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -22,6 +25,7 @@ import com.google.android.gms.maps.model.*
 @Composable
 fun MapWorkspaceScreen(onBack: () -> Unit) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     var mapView by remember { mutableStateOf<MapView?>(null) }
     var googleMap by remember { mutableStateOf<GoogleMap?>(null) }
     var orthophoto by remember { mutableStateOf<Uri?>(null) }
@@ -38,17 +42,24 @@ fun MapWorkspaceScreen(onBack: () -> Unit) {
         if (uri != null) {
             context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
             orthophoto = uri
-            status = "Orthophoto dipilih. Isi batas koordinat geografis untuk georeferensi."
-            googleMap?.let { map ->
-                try {
-                    val bitmap = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
-                    val bounds = LatLngBounds(LatLng(south.toDouble(), west.toDouble()), LatLng(north.toDouble(), east.toDouble()))
-                    if (bitmap != null) {
-                        map.clear()
-                        map.addGroundOverlay(GroundOverlayOptions().image(BitmapDescriptorFactory.fromBitmap(bitmap)).positionFromBounds(bounds).transparency(0.15f))
-                    }
-                } catch (_: Exception) { status = "Gagal membaca gambar atau koordinat. Periksa batas lat/lon." }
-            }
+            status = "Orthophoto dipilih. Periksa batas koordinat lalu tunggu overlay tampil."
+        }
+    }
+
+    LaunchedEffect(orthophoto, googleMap, south, west, north, east) {
+        val uri = orthophoto
+        val map = googleMap
+        if (uri != null && map != null) {
+            runCatching {
+                val s = south.toDouble(); val w = west.toDouble(); val n = north.toDouble(); val e = east.toDouble()
+                require(s < n && w < e) { "Batas koordinat tidak valid: South harus < North dan West harus < East." }
+                val bitmap = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+                    ?: error("Gambar tidak dapat dibaca.")
+                map.clear()
+                map.addGroundOverlay(GroundOverlayOptions().image(BitmapDescriptorFactory.fromBitmap(bitmap))
+                    .positionFromBounds(LatLngBounds(LatLng(s, w), LatLng(n, e))).transparency(0.12f))
+            }.onSuccess { status = "Orthophoto terpasang pada batas WGS84." }
+             .onFailure { status = "Orthophoto gagal dipasang: ${it.message}" }
         }
     }
 
@@ -89,8 +100,23 @@ fun MapWorkspaceScreen(onBack: () -> Unit) {
             OutlinedButton(onClick = { status="Ekspor DXF / Excel / PDF disiapkan dari data survey; citra Google tidak akan disertakan." }, modifier=Modifier.fillMaxWidth()) { Text("Ekspor data topografi (DXF / Excel / PDF)") }
         }
     }
-    DisposableEffect(Unit) {
-        onDispose { mapView?.onPause(); mapView?.onDestroy() }
+    DisposableEffect(mapView, lifecycleOwner) {
+        val view = mapView
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> view?.onStart()
+                Lifecycle.Event.ON_RESUME -> view?.onResume()
+                Lifecycle.Event.ON_PAUSE -> view?.onPause()
+                Lifecycle.Event.ON_STOP -> view?.onStop()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            view?.onPause()
+            view?.onDestroy()
+        }
     }
 }
 
