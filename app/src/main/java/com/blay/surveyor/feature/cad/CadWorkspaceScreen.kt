@@ -57,6 +57,9 @@ private val green=Color(0xFFB7F34A)
  var cursor by remember{mutableStateOf(Offset.Zero)}
  var commandOpen by remember{mutableStateOf(false)}
  var command by remember{mutableStateOf("")}
+ var coordinateDialog by remember{mutableStateOf(false)}
+ var coordinateText by remember{mutableStateOf("")}
+ var snapEnabled by remember{mutableStateOf(false)}
  val save=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/dxf")){uri->
   if(uri!=null)runCatching{context.contentResolver.openOutputStream(uri)?.use{it.write(DxfAsciiWriter.write(drawing).toByteArray())}?:error("File tidak dapat disimpan")}.onSuccess{message="DXF saved"}.onFailure{message="Save error: "+it.message}
  }
@@ -103,7 +106,8 @@ private val green=Color(0xFFB7F34A)
   Canvas(Modifier.fillMaxSize()
    .pointerInput(tool,viewport,drawing){detectTapGestures{p->
     cursor=p
-    val w=viewport.screenToWorld(p.x,p.y,size.width.toFloat(),size.height.toFloat())
+    val raw=viewport.screenToWorld(p.x,p.y,size.width.toFloat(),size.height.toFloat())
+    val w=if(snapEnabled) CadPoint(kotlin.math.round(raw.x),kotlin.math.round(raw.y)) else raw
     when(tool){
      "LINE"->{val a=pending;if(a==null){pending=w;message="LINE: pick endpoint"}else{undoStack=undoStack+drawing;drawing=drawing.copy(entities=drawing.entities+CadEntity.Line(a,w,activeLayer));pending=null;message="LINE created"}}
      "POINT"->{undoStack=undoStack+drawing;drawing=drawing.copy(entities=drawing.entities+CadEntity.Point(w,activeLayer));message="POINT created"}
@@ -154,6 +158,8 @@ private val green=Color(0xFFB7F34A)
       FilledTonalIconButton(onClick={tool=name;pending=null;measureStart=null;message="Tool: "+name}, modifier=Modifier.size(42.dp), colors=IconButtonDefaults.filledTonalIconButtonColors(containerColor=if(tool==name) green else Color(0xFF263943), contentColor=if(tool==name) Color(0xFF101820) else Color.White)) { Icon(icon, contentDescription=name) }
      }
      item { IconButton(onClick={layerDialog=true}) { Icon(Icons.Default.Layers, "Layers", tint=green) } }
+     item { TextButton(onClick={coordinateDialog=true}) { Text("XYZ",color=green) } }
+     item { FilterChip(selected=snapEnabled,onClick={snapEnabled=!snapEnabled},label={Text("SNAP")}) }
     }
    }
   }
@@ -165,6 +171,7 @@ private val green=Color(0xFFB7F34A)
   }
  }
  }
+ if(coordinateDialog)AlertDialog(onDismissRequest={coordinateDialog=false},title={Text("Survey coordinate input")},text={Column { Text("Masukkan koordinat X,Y (satuan gambar).",style=MaterialTheme.typography.bodySmall); OutlinedTextField(coordinateText,{coordinateText=it},label={Text("Contoh: 125.500, 240.250")},singleLine=true) }},confirmButton={TextButton(onClick={val values=coordinateText.split(",").mapNotNull{it.trim().toDoubleOrNull()};if(values.size>=2){undoStack=undoStack+drawing;drawing=drawing.copy(entities=drawing.entities+CadEntity.Point(CadPoint(values[0],values[1]),activeLayer));message="Survey point added: X "+values[0]+" Y "+values[1];coordinateText="";coordinateDialog=false}else message="Koordinat tidak valid"} ){Text("ADD POINT")}},dismissButton={TextButton(onClick={coordinateDialog=false}){Text("Cancel")}})
  if(layerDialog)AlertDialog(onDismissRequest={layerDialog=false},title={Text("Layer manager")},text={Column{drawing.layers.forEach{layer->Row(verticalAlignment=Alignment.CenterVertically){RadioButton(selected=activeLayer==layer.name,onClick={activeLayer=layer.name});Text(layer.name);Checkbox(checked=layer.visible,onCheckedChange={visible->drawing=drawing.copy(layers=drawing.layers.map{if(it.name==layer.name)it.copy(visible=visible)else it})})}};OutlinedTextField(newLayerName,{newLayerName=it},label={Text("New layer name")},singleLine=true)}},confirmButton={TextButton(onClick={val n=newLayerName.trim();if(n.isNotEmpty()&&drawing.layers.none{it.name.equals(n,true)}){drawing=drawing.copy(layers=drawing.layers+com.blay.surveyor.cad.model.CadLayer(n));activeLayer=n;message="Layer created"};newLayerName="";layerDialog=false}){Text("Add layer")}},dismissButton={TextButton(onClick={layerDialog=false}){Text("Close")}})
  if(commandOpen)AlertDialog(onDismissRequest={commandOpen=false},title={Text("Command line")},text={OutlinedTextField(command,{command=it},label={Text("LINE / POINT / CIRCLE / PAN / ZOOM / SAVE / OPEN")},singleLine=true)},confirmButton={TextButton(onClick={
   when(command.trim().uppercase()){"LINE","POINT","CIRCLE","PAN","ERASE","SELECT","POLYLINE","RECT","MEASURE"->{tool=command.trim().uppercase();pending=null;message="Command: "+tool};"ZOOM"->viewport=viewport.zoom(1.5f);"SAVE"->save.launch("blay-drawing.dxf");"OPEN"->open.launch(arrayOf("*/*"));else->message="Unknown command"}
