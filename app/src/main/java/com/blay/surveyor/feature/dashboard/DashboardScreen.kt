@@ -1,127 +1,74 @@
 package com.blay.surveyor.feature.dashboard
-
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.blay.surveyor.data.ProjectEntity
 import com.blay.surveyor.feature.cad.CadWorkspaceScreen
 import com.blay.surveyor.feature.map.MapWorkspaceScreen
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun DashboardScreen(viewModel: DashboardViewModel) {
-    val projects by viewModel.projects.collectAsStateWithLifecycle()
-    val count by viewModel.projectCount.collectAsStateWithLifecycle()
-    var showDialog by remember { mutableStateOf(false) }
-    var showCad by remember { mutableStateOf(false) }
-    var showMap by remember { mutableStateOf(false) }
-
-    if (showCad) {
-        CadWorkspaceScreen(onBack = { showCad = false })
-        return
+private data class Tool(val name:String,val detail:String,val icon:ImageVector)
+private val tools=listOf(
+ Tool("Coordinate Calculator","Koordinat & azimuth",Icons.Default.Calculate),
+ Tool("Total Station Data","Input dan olah data TS",Icons.Default.Tune),
+ Tool("Traverse & Leveling","Poligon dan waterpass",Icons.Default.Timeline),
+ Tool("Road Engineering","Geometri jalan",Icons.Default.AddRoad),
+ Tool("GPS & Mapping","Peta dan orthophoto",Icons.Default.Map),
+ Tool("BLAY CAD","Drafting dan DXF",Icons.Default.Edit),
+ Tool("Reports","Laporan pengukuran",Icons.Default.Description)
+)
+@Composable fun DashboardScreen(viewModel:DashboardViewModel){
+ val projects by viewModel.projects.collectAsStateWithLifecycle()
+ val count by viewModel.projectCount.collectAsStateWithLifecycle()
+ var add by remember{mutableStateOf(false)}
+ var cad by remember{mutableStateOf(false)}
+ var map by remember{mutableStateOf(false)}
+ var selected by remember{mutableStateOf<Tool?>(null)}
+ if(cad){CadWorkspaceScreen{cad=false};return}
+ if(map){MapWorkspaceScreen{map=false};return}
+ selected?.let{t->Scaffold(topBar={TopAppBar(title={Text(t.name)},navigationIcon={TextButton(onClick={selected=null}){Text("Kembali")}})}){p->
+  Column(Modifier.fillMaxSize().padding(p).padding(20.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
+   Icon(t.icon,null,tint=MaterialTheme.colorScheme.primary,modifier=Modifier.size(48.dp))
+   Text(t.name,style=MaterialTheme.typography.headlineSmall);Text(t.detail)
+   ElevatedCard{Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+    Text("Modul dalam pengembangan",style=MaterialTheme.typography.titleMedium)
+    Text("Menu sudah terhubung. Mesin input, perhitungan, validasi, riwayat, dan ekspor khusus modul ini belum tersedia. Belum ada hasil ukur yang diklaim tersimpan.")
+   }}
+  }
+ }};return
+ Scaffold(topBar={TopAppBar(title={Column{Text("BLAY SURVEYOR");Text("FIELD ENGINEERING TOOLBOX",style=MaterialTheme.typography.labelSmall)}})},
+ floatingActionButton={FloatingActionButton(onClick={add=true}){Icon(Icons.Default.Add,"Buat proyek")}}){p->
+ LazyColumn(Modifier.fillMaxSize().padding(p),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
+  item{ElevatedCard(Modifier.fillMaxWidth()){Row(Modifier.fillMaxWidth().padding(18.dp),verticalAlignment=Alignment.CenterVertically){
+   Column(Modifier.weight(1f)){Text("WORKSPACE",color=MaterialTheme.colorScheme.primary);Text("$count proyek",style=MaterialTheme.typography.headlineMedium);Text("Pusat kerja survei lapangan")}
+   Icon(Icons.Default.Straighten,null,tint=MaterialTheme.colorScheme.primary,modifier=Modifier.size(42.dp))
+  }}}
+  item{Text("TOOLS SURVEY",style=MaterialTheme.typography.titleMedium)}
+  item{LazyVerticalGrid(GridCells.Fixed(2),Modifier.fillMaxWidth().heightIn(max=650.dp),userScrollEnabled=false,horizontalArrangement=Arrangement.spacedBy(10.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
+   items(tools){t->ElevatedCard(onClick={when(t.name){"BLAY CAD"->cad=true;"GPS & Mapping"->map=true;else->selected=t}},modifier=Modifier.fillMaxWidth().height(142.dp),colors=CardDefaults.elevatedCardColors(containerColor=MaterialTheme.colorScheme.surfaceVariant)){
+    Column(Modifier.fillMaxSize().padding(14.dp),verticalArrangement=Arrangement.SpaceBetween){
+     Icon(t.icon,null,tint=MaterialTheme.colorScheme.primary,modifier=Modifier.size(32.dp))
+     Column{Text(t.name,style=MaterialTheme.typography.titleSmall);Text(t.detail,style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)}
     }
-    if (showMap) {
-        MapWorkspaceScreen(onBack = { showMap = false })
-        return
-    }
-
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text("BLAY SURVEYOR")
-                        Text("FIELD ENGINEERING TOOLBOX", style = MaterialTheme.typography.labelSmall)
-                    }
-                }
-            )
-        },
-        floatingActionButton = {
-            FloatingActionButton(onClick = { showDialog = true }) { Text("+") }
-        }
-    ) { padding ->
-        LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            item {
-                ElevatedCard(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(18.dp)) {
-                        Text("WORKSPACE", style = MaterialTheme.typography.labelMedium)
-                        Text("$count proyek tersimpan", style = MaterialTheme.typography.headlineSmall)
-                        Text("Data disimpan secara lokal di perangkat.")
-                    }
-                }
-            }
-            item { Text("TOOLS", style = MaterialTheme.typography.titleMedium) }
-            items(listOf("Coordinate Calculator", "Total Station Data", "Traverse & Leveling", "Road Engineering", "GPS & Mapping", "BLAY CAD", "Reports")) { tool ->
-                OutlinedCard(
-                    onClick = { if (tool == "BLAY CAD") showCad = true else if (tool == "GPS & Mapping") showMap = true },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(tool)
-                        Text(if (tool == "BLAY CAD" || tool == "GPS & Mapping") "OPEN" else "V1")
-                    }
-                }
-            }
-            item { Text("PROJECTS", style = MaterialTheme.typography.titleMedium) }
-            if (projects.isEmpty()) {
-                item { Text("Belum ada proyek. Tekan + untuk membuat proyek pertama.") }
-            } else {
-                items(projects, key = { it.id }) { project ->
-                    ProjectRow(project)
-                }
-            }
-        }
-    }
-
-    if (showDialog) {
-        NewProjectDialog(
-            onDismiss = { showDialog = false },
-            onCreate = { name, location ->
-                viewModel.addProject(name, location)
-                showDialog = false
-            }
-        )
-    }
+   }}
+  }}
+  item{Text("PROYEK TERSIMPAN",style=MaterialTheme.typography.titleMedium)}
+  if(projects.isEmpty())item{Text("Belum ada proyek. Tekan + untuk membuat proyek pertama.")}
+  else items(projects,key={it.id}){ProjectRow(it)}
+ }}
+ if(add)NewProjectDialog({add=false},{n,l->viewModel.addProject(n,l);add=false})
 }
-
-@Composable
-private fun ProjectRow(project: ProjectEntity) {
-    ElevatedCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(14.dp)) {
-            Text(project.name, style = MaterialTheme.typography.titleMedium)
-            if (project.location.isNotBlank()) Text(project.location, style = MaterialTheme.typography.bodySmall)
-            Text(project.projectType, style = MaterialTheme.typography.labelSmall)
-        }
-    }
-}
-
-@Composable
-private fun NewProjectDialog(onDismiss: () -> Unit, onCreate: (String, String) -> Unit) {
-    var name by remember { mutableStateOf("") }
-    var location by remember { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Proyek baru") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(name, { name = it }, label = { Text("Nama proyek") }, singleLine = true)
-                OutlinedTextField(location, { location = it }, label = { Text("Lokasi") }, singleLine = true)
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = { onCreate(name, location) }, enabled = name.isNotBlank()) {
-                Text("Simpan")
-            }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Batal") } }
-    )
+@Composable private fun ProjectRow(project:ProjectEntity){ElevatedCard(Modifier.fillMaxWidth()){Column(Modifier.padding(14.dp)){Text(project.name,style=MaterialTheme.typography.titleMedium);if(project.location.isNotBlank())Text(project.location,style=MaterialTheme.typography.bodySmall);Text(project.projectType,style=MaterialTheme.typography.labelSmall)}}}
+@Composable private fun NewProjectDialog(onDismiss:()->Unit,onCreate:(String,String)->Unit){
+ var name by remember{mutableStateOf("")};var location by remember{mutableStateOf("")}
+ AlertDialog(onDismissRequest=onDismiss,title={Text("Proyek baru")},text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)){OutlinedTextField(name,{name=it},label={Text("Nama proyek")},singleLine=true);OutlinedTextField(location,{location=it},label={Text("Lokasi")},singleLine=true)}},
+ confirmButton={TextButton(onClick={onCreate(name,location)},enabled=name.isNotBlank()){Text("Simpan")}},dismissButton={TextButton(onClick=onDismiss){Text("Batal")}})
 }
