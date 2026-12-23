@@ -1,7 +1,13 @@
 package com.blay.surveyor.feature.map
 
+import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.util.Base64
+import android.webkit.JavascriptInterface
+import android.webkit.WebChromeClient
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -9,122 +15,71 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import com.google.android.gms.maps.CameraUpdateFactory
-import com.google.android.gms.maps.MapView
-import com.google.android.gms.maps.GoogleMap
-import com.google.android.gms.maps.model.*
+import androidx.compose.ui.unit.dp
+
+private class BlayMapBridge(private val view: WebView, private val onStatus: (String)->Unit) {
+    @JavascriptInterface fun ready() { onStatus("OpenStreetMap siap. Pilih layer dasar atau impor orthophoto.") }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MapWorkspaceScreen(onBack: () -> Unit) {
-    val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
-    var mapView by remember { mutableStateOf<MapView?>(null) }
-    var googleMap by remember { mutableStateOf<GoogleMap?>(null) }
-    var orthophoto by remember { mutableStateOf<Uri?>(null) }
-    var south by remember { mutableStateOf("-7.80") }
-    var west by remember { mutableStateOf("110.35") }
-    var north by remember { mutableStateOf("-7.79") }
-    var east by remember { mutableStateOf("110.36") }
-    var showTin by remember { mutableStateOf(true) }
-    var showContours by remember { mutableStateOf(true) }
-    var showElevation by remember { mutableStateOf(true) }
-    var showHillshade by remember { mutableStateOf(true) }
-    var status by remember { mutableStateOf("Pilih orthophoto atau gunakan Google Satellite") }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            orthophoto = uri
-            status = "Orthophoto dipilih. Periksa batas koordinat lalu tunggu overlay tampil."
-        }
+    val context= LocalContext.current
+    var web by remember { mutableStateOf<WebView?>(null) }
+    var south by remember { mutableStateOf("-7.80") }; var west by remember { mutableStateOf("110.35") }
+    var north by remember { mutableStateOf("-7.79") }; var east by remember { mutableStateOf("110.36") }
+    var status by remember { mutableStateOf("Memuat OpenStreetMap…") }
+    var base by remember { mutableStateOf("osm") }
+    var selected by remember { mutableStateOf<Uri?>(null) }
+    val picker= rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
+        if(uri!=null){selected=uri;status="Orthophoto dipilih. Tekan Pasang overlay setelah batas koordinat benar."}
     }
-
-    LaunchedEffect(orthophoto, googleMap, south, west, north, east) {
-        val uri = orthophoto
-        val map = googleMap
-        if (uri != null && map != null) {
-            runCatching {
-                val s = south.toDouble(); val w = west.toDouble(); val n = north.toDouble(); val e = east.toDouble()
-                require(s < n && w < e) { "Batas koordinat tidak valid: South harus < North dan West harus < East." }
-                val bitmap = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
-                    ?: error("Gambar tidak dapat dibaca.")
-                map.clear()
-                val bounds = LatLngBounds(LatLng(s, w), LatLng(n, e))
-                map.addGroundOverlay(GroundOverlayOptions().image(BitmapDescriptorFactory.fromBitmap(bitmap))
-                    .positionFromBounds(bounds).transparency(0.08f))
-                map.animateCamera(CameraUpdateFactory.newLatLngBounds(bounds, 48))
-            }.onSuccess { status = "Orthophoto terpasang pada batas WGS84." }
-             .onFailure { status = "Orthophoto gagal dipasang: ${it.message}" }
-        }
-    }
-
-    Scaffold(topBar = { TopAppBar(title = { Text("BLAY MAP ENGINE") }, navigationIcon = { TextButton(onClick = onBack) { Text("Kembali") } }) }) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Google Satellite + Orthophoto", style = MaterialTheme.typography.titleMedium)
-            Card(Modifier.fillMaxWidth().height(310.dp)) {
-                AndroidView(modifier = Modifier.fillMaxSize(), factory = { ctx ->
-                    MapView(ctx).also { view ->
-                        mapView = view
-                        view.onCreate(null); view.onResume()
-                        view.getMapAsync { map ->
-                            googleMap = map
-                            map.mapType = GoogleMap.MAP_TYPE_SATELLITE
-                            map.uiSettings.isZoomControlsEnabled = true
-                            map.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(-7.7956,110.3695), 14f))
-                        }
-                    }
-                }, update = {})
+    fun js(script:String){web?.evaluateJavascript(script,null)}
+    Scaffold(topBar={TopAppBar(title={Text("BLAY MAP ENGINE")},navigationIcon={TextButton(onClick=onBack){Text("Kembali")}})}){padding->
+        Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(12.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
+            Text("OpenStreetMap • Satellite opsional",style=MaterialTheme.typography.titleMedium)
+            AndroidView(modifier=Modifier.fillMaxWidth().height(360.dp),factory={ctx->
+                WebView(ctx).apply{
+                    settings.javaScriptEnabled=true;settings.domStorageEnabled=true
+                    webChromeClient=WebChromeClient();webViewClient=WebViewClient()
+                    addJavascriptInterface(BlayMapBridge(this){status=it},"Blay")
+                    loadDataWithBaseURL("https://localhost/",html,"text/html","UTF-8",null)
+                    web=this
+                }
+            },update={web=it})
+            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                Button(onClick={base="osm";js("setBase('osm')")},modifier=Modifier.weight(1f)){Text("Street / OSM")}
+                OutlinedButton(onClick={base="sat";js("setBase('sat')")},modifier=Modifier.weight(1f)){Text("Satellite")}
             }
-            Button(onClick = { picker.launch(arrayOf("image/*")) }, modifier = Modifier.fillMaxWidth()) { Text("Impor Orthophoto (JPG / PNG)") }
-            Text(status, style = MaterialTheme.typography.bodySmall)
-            Text("Batas orthophoto (WGS84)", style = MaterialTheme.typography.titleSmall)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                OutlinedTextField(south, { south=it }, label={Text("South")}, modifier=Modifier.weight(1f), singleLine=true)
-                OutlinedTextField(west, { west=it }, label={Text("West")}, modifier=Modifier.weight(1f), singleLine=true)
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                OutlinedTextField(north, { north=it }, label={Text("North")}, modifier=Modifier.weight(1f), singleLine=true)
-                OutlinedTextField(east, { east=it }, label={Text("East")}, modifier=Modifier.weight(1f), singleLine=true)
-            }
-            Text("Layer visualisasi topografi", style = MaterialTheme.typography.titleSmall)
-            LayerToggle("TIN / Triangulasi", showTin) { showTin=it }
-            LayerToggle("Kontur", showContours) { showContours=it }
-            LayerToggle("Warna elevasi", showElevation) { showElevation=it }
-            LayerToggle("Hillshade", showHillshade) { showHillshade=it }
-            Text("Terrain Engine menerima data XYZ hasil ukur. Tahap berikutnya menghubungkan hasil grid dan kontur ke renderer peta serta modul ekspor.", style = MaterialTheme.typography.bodySmall)
-            OutlinedButton(onClick = { status="Ekspor DXF / Excel / PDF disiapkan dari data survey; citra Google tidak akan disertakan." }, modifier=Modifier.fillMaxWidth()) { Text("Ekspor data topografi (DXF / Excel / PDF)") }
-        }
-    }
-    DisposableEffect(mapView, lifecycleOwner) {
-        val view = mapView
-        val observer = LifecycleEventObserver { _, event ->
-            when (event) {
-                Lifecycle.Event.ON_START -> view?.onStart()
-                Lifecycle.Event.ON_RESUME -> view?.onResume()
-                Lifecycle.Event.ON_PAUSE -> view?.onPause()
-                Lifecycle.Event.ON_STOP -> view?.onStop()
-                else -> Unit
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
-            view?.onPause()
-            view?.onDestroy()
+            Button(onClick={picker.launch(arrayOf("image/*"))},modifier=Modifier.fillMaxWidth()){Text("Impor Orthophoto (JPG / PNG)")}
+            Text(status,style=MaterialTheme.typography.bodySmall)
+            Text("Batas citra WGS84",style=MaterialTheme.typography.titleSmall)
+            Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){OutlinedTextField(south,{south=it},label={Text("South")},modifier=Modifier.weight(1f),singleLine=true);OutlinedTextField(west,{west=it},label={Text("West")},modifier=Modifier.weight(1f),singleLine=true)}
+            Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){OutlinedTextField(north,{north=it},label={Text("North")},modifier=Modifier.weight(1f),singleLine=true);OutlinedTextField(east,{east=it},label={Text("East")},modifier=Modifier.weight(1f),singleLine=true)}
+            Button(onClick={
+                runCatching{
+                    val s=south.toDouble();val w=west.toDouble();val n=north.toDouble();val e=east.toDouble()
+                    require(s<n&&w<e){"Batas koordinat tidak valid"}
+                    val uri=selected?:error("Pilih file orthophoto dahulu")
+                    val bytes=context.contentResolver.openInputStream(uri)?.use{it.readBytes()}?:error("File tidak terbaca")
+                    val mime=context.contentResolver.getType(uri)?: "image/jpeg"
+                    val encoded=Base64.encodeToString(bytes,Base64.NO_WRAP)
+                    js("addOverlay('data:$mime;base64,$encoded',$s,$w,$n,$e)")
+                    status="Overlay orthophoto dikirim ke peta."
+                }.onFailure{status="Gagal: ${it.message}"}
+            },modifier=Modifier.fillMaxWidth()){Text("Pasang orthophoto pada peta")}
+            OutlinedButton(onClick={js("clearOverlay()");status="Overlay dihapus"},modifier=Modifier.fillMaxWidth()){Text("Hapus overlay")}
+            Text("Catatan: basemap OSM memerlukan koneksi internet. Overlay JPG/PNG memakai batas koordinat WGS84 yang diinput. Untuk GeoTIFF/CRS lain dibutuhkan reproyeksi khusus.")
         }
     }
 }
-
-@Composable
-private fun LayerToggle(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(label); Switch(checked, onChange)
-    }
-}
+private val html="""<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"><style>html,body,#map{height:100%;margin:0;background:#e9e5dc}</style><script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script></head><body><div id="map"></div><script>
+var map=L.map('map').setView([-7.7956,110.3695],14),layer,overlay;
+function setBase(b){if(layer)map.removeLayer(layer);layer=b==='sat'?L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Tiles © Esri'}):L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap contributors'});layer.addTo(map)}
+function addOverlay(url,s,w,n,e){if(overlay)map.removeLayer(overlay);overlay=L.imageOverlay(url,[[s,w],[n,e]],{opacity:.85}).addTo(map);map.fitBounds([[s,w],[n,e]])}
+function clearOverlay(){if(overlay)map.removeLayer(overlay);overlay=null}
+setBase('osm');if(window.Blay)Blay.ready();
+</script></body></html>"""
