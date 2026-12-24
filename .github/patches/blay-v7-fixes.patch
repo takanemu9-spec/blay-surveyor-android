@@ -1,0 +1,84 @@
+--- a/app/src/main/java/com/blay/surveyor/feature/tools/SurveyToolsScreen.kt
++++ b/app/src/main/java/com/blay/surveyor/feature/tools/SurveyToolsScreen.kt
+@@ -22,6 +22,8 @@
+     var azimuth by remember { mutableStateOf("45") }
+     var startX by remember { mutableStateOf("500000") }
+     var startY by remember { mutableStateOf("9140000") }
++    var endX by remember { mutableStateOf("500100") }
++    var endY by remember { mutableStateOf("9140100") }
+     var backsight by remember { mutableStateOf("100") }
+     var foresight by remember { mutableStateOf("1.250") }
+     var instrumentHeight by remember { mutableStateOf("1.500") }
+@@ -31,7 +33,7 @@
+     var speed by remember { mutableStateOf("40") }
+     var result by remember { mutableStateOf("") }
+     var rows by remember { mutableStateOf(listOf<String>()) }
+-    fun number(s: String) = s.replace(",", ".").toDouble()
++    fun number(s: String): Double = s.replace(",", ".").toDouble().also { require(it.isFinite()) { "Angka harus valid dan terbatas" } }
+     fun fmt(v: Double) = String.format(Locale.US, "%.3f", v)
+     Scaffold(topBar = { TopAppBar(title = { Text(module) }, navigationIcon = { TextButton(onClick = onBack) { Text("Kembali") } }) }) { padding ->
+         LazyColumn(Modifier.fillMaxSize().padding(padding).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+@@ -46,8 +48,9 @@
+                         Button(onClick={runCatching{val x=number(easting);val y=number(northing);val d=number(distance);val a=Math.toRadians(number(azimuth));"X akhir = \${fmt(x+d*sin(a))}\nY akhir = \${fmt(y+d*cos(a))}\nJarak = \${fmt(d)} m\nAzimuth = \${fmt(number(azimuth))}°"}.onSuccess{result=it}.onFailure{result="Input tidak valid: \${it.message}"}}){Text("Hitung koordinat maju")}
+                         OutlinedTextField(startX,{startX=it},label={Text("X titik 1")},modifier=Modifier.fillMaxWidth())
+                         OutlinedTextField(startY,{startY=it},label={Text("Y titik 1")},modifier=Modifier.fillMaxWidth())
+-                        OutlinedTextField(backsight,{backsight=it},label={Text("X titik 2 (untuk inversi) / koordinat")},modifier=Modifier.fillMaxWidth())
+-                        Button(onClick={runCatching{val dx=number(backsight)-number(startX);val dy=number(northing)-number(startY);val d=hypot(dx,dy);var a=Math.toDegrees(atan2(dx,dy));if(a<0)a+=360;"Jarak = \${fmt(d)} m\nAzimuth = \${fmt(a)}°"}.onSuccess{result=it}.onFailure{result="Input tidak valid: \${it.message}"}}){Text("Hitung inversi (X2 dari kolom X titik 2, Y2 dari Northing)")}
++                        OutlinedTextField(endX,{endX=it},label={Text("X titik 2")},modifier=Modifier.fillMaxWidth())
++                        OutlinedTextField(endY,{endY=it},label={Text("Y titik 2")},modifier=Modifier.fillMaxWidth())
++                        Button(onClick={runCatching{val dx=number(endX)-number(startX);val dy=number(endY)-number(startY);val d=hypot(dx,dy);var a=Math.toDegrees(atan2(dx,dy));if(a<0)a+=360;"Jarak = \${fmt(d)} m\nAzimuth = \${fmt(a)}°"}.onSuccess{result=it}.onFailure{result="Input tidak valid: \${it.message}"}}){Text("Hitung inversi (X1/Y1 ke X2/Y2)")}
+                     }
+                     "Total Station Data" -> {
+                         Text("INPUT DATA TOTAL STATION",style=MaterialTheme.typography.titleMedium)
+--- a/app/src/main/java/com/blay/surveyor/cad/io/DxfAsciiReader.kt
++++ b/app/src/main/java/com/blay/surveyor/cad/io/DxfAsciiReader.kt
+@@ -12,13 +12,18 @@
+  */
+ object DxfAsciiReader {
+     fun read(text: String, sourceName: String = "Imported DXF"): CadDrawing {
+-        val lines = text.replace("\r\n", "\n").replace('\r', '\n').lines()
++        // Kotlin String.lines() keeps the final empty item when the file ends with a
++        // newline. Remove trailing blank lines before validating DXF code/value pairs.
++        val lines = text.replace("\r\n", "\n").replace('\r', '\n')
++            .lines().toMutableList()
++        while (lines.isNotEmpty() && lines.last().isBlank()) lines.removeAt(lines.lastIndex)
+         require(lines.size >= 2) { "File DXF kosong atau tidak valid." }
+         require(lines.size % 2 == 0) { "Struktur pasangan group-code DXF tidak lengkap." }
+ 
+         data class PairCode(val code: Int, val value: String)
+-        val pairs = lines.chunked(2).mapNotNull { pair ->
+-            val code = pair[0].trim().toIntOrNull() ?: return@mapNotNull null
++        val pairs = lines.chunked(2).map { pair ->
++            val code = pair[0].trim().toIntOrNull()
++                ?: throw IllegalArgumentException("Group-code DXF tidak valid: \${pair[0]}")
+             PairCode(code, pair[1].trim())
+         }
+ 
+--- a/app/src/main/java/com/blay/surveyor/cad/io/DxfAsciiWriter.kt
++++ b/app/src/main/java/com/blay/surveyor/cad/io/DxfAsciiWriter.kt
+@@ -10,8 +10,11 @@
+         appendLine("0"); appendLine("ENDSEC")
+         appendLine("0"); appendLine("SECTION"); appendLine("2"); appendLine("TABLES")
+         appendLine("0"); appendLine("TABLE"); appendLine("2"); appendLine("LAYER")
+-        appendLine("70"); appendLine(drawing.layers.size.toString())
+-        drawing.layers.forEach { layer ->
++        val exportLayers = (drawing.layers + drawing.entities.map { it.layer }
++            .distinct().filter { name -> drawing.layers.none { it.name == name } }
++            .map { com.blay.surveyor.cad.model.CadLayer(it) })
++        appendLine("70"); appendLine(exportLayers.size.toString())
++        exportLayers.forEach { layer ->
+             appendLine("0"); appendLine("LAYER")
+             appendLine("2"); appendLine(layer.name)
+             appendLine("70"); appendLine(if (layer.visible) "0" else "1")
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -13,8 +13,8 @@
+         applicationId = "com.blay.surveyor"
+         minSdk = 26
+         targetSdk = 36
+-        versionCode = 1
+-        versionName = "1.1.0"
++        versionCode = 7
++        versionName = "7.0.0"
+         manifestPlaceholders["MAPS_API_KEY"] = (project.findProperty("MAPS_API_KEY") as String?) ?: ""
+     }
