@@ -18,9 +18,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Apply BLAY V7 targeted fixes
-        run: |
-          git apply --check .github/patches/blay-v7-fixes.patch
-          git apply .github/patches/blay-v7-fixes.patch
+        run: python3 .github/scripts/apply_v7_fixes.py
 
       - name: Set up JDK 17
         uses: actions/setup-java@v5
