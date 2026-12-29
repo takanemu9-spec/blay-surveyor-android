@@ -99,10 +99,11 @@ object CadSnapEngine {
             }
         }
 
-        if (CadSnapType.TANGENT in enabled) {
+        if (CadSnapType.TANGENT in enabled && anchor != null) {
             circles.forEach { circle ->
-                val dx = cursor.x - circle.center.x
-                val dy = cursor.y - circle.center.y
+                // The anchor is the external construction point; cursor selects the nearby tangent.
+                val dx = anchor.x - circle.center.x
+                val dy = anchor.y - circle.center.y
                 val distance = hypot(dx, dy)
                 if (distance > circle.radius && circle.radius > 0.0) {
                     val baseAngle = atan2(dy, dx)
