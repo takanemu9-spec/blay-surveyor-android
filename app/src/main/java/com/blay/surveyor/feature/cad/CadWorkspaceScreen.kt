@@ -30,6 +30,9 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.blay.surveyor.cad.engine.CadViewport
+import com.blay.surveyor.cad.engine.CadCommand
+import com.blay.surveyor.cad.engine.CadCommandParseResult
+import com.blay.surveyor.cad.engine.CadCommandParser
 import com.blay.surveyor.cad.engine.CadEditEngine
 import com.blay.surveyor.cad.engine.CadSnapEngine
 import com.blay.surveyor.cad.engine.CadSnapResult
@@ -89,6 +92,7 @@ private fun hitTestCad(point:Offset,drawing:CadDrawing,viewport:CadViewport,widt
  var polylinePoints by remember{mutableStateOf<List<CadPoint>>(emptyList())}
  var measureStart by remember{mutableStateOf<CadPoint?>(null)}
  var undoStack by remember{mutableStateOf<List<CadDrawing>>(emptyList())}
+ var redoStack by remember{mutableStateOf<List<CadDrawing>>(emptyList())}
  var layerDialog by remember{mutableStateOf(false)}
  var newLayerName by remember{mutableStateOf("")}
  var activeLayer by remember{mutableStateOf("0")}
@@ -349,7 +353,53 @@ private fun hitTestCad(point:Offset,drawing:CadDrawing,viewport:CadViewport,widt
  if(coordinateDialog)AlertDialog(onDismissRequest={coordinateDialog=false},title={Text("Survey coordinate input")},text={Column { Text("Masukkan koordinat X,Y (satuan gambar).",style=MaterialTheme.typography.bodySmall); OutlinedTextField(coordinateText,{coordinateText=it},label={Text("Contoh: 125.500, 240.250")},singleLine=true) }},confirmButton={TextButton(onClick={val values=coordinateText.split(",").mapNotNull{it.trim().toDoubleOrNull()};if(values.size>=2){undoStack=undoStack+drawing;drawing=drawing.copy(entities=drawing.entities+CadEntity.Point(CadPoint(values[0],values[1]),activeLayer));message="Survey point added: X "+values[0]+" Y "+values[1];coordinateText="";coordinateDialog=false}else message="Koordinat tidak valid"} ){Text("ADD POINT")}},dismissButton={TextButton(onClick={coordinateDialog=false}){Text("Cancel")}})
  if(layerDialog)AlertDialog(onDismissRequest={layerDialog=false},title={Text("Layer manager")},text={Column{drawing.layers.forEach{layer->Row(verticalAlignment=Alignment.CenterVertically){RadioButton(selected=activeLayer==layer.name,onClick={activeLayer=layer.name});Text(layer.name);Checkbox(checked=layer.visible,onCheckedChange={visible->drawing=drawing.copy(layers=drawing.layers.map{if(it.name==layer.name)it.copy(visible=visible)else it})})}};OutlinedTextField(newLayerName,{newLayerName=it},label={Text("New layer name")},singleLine=true)}},confirmButton={TextButton(onClick={val n=newLayerName.trim();if(n.isNotEmpty()&&drawing.layers.none{it.name.equals(n,true)}){drawing=drawing.copy(layers=drawing.layers+com.blay.surveyor.cad.model.CadLayer(n));activeLayer=n;message="Layer created"};newLayerName="";layerDialog=false}){Text("Add layer")}},dismissButton={TextButton(onClick={layerDialog=false}){Text("Close")}})
  if(commandOpen)AlertDialog(onDismissRequest={commandOpen=false},title={Text("Command line")},text={OutlinedTextField(command,{command=it},label={Text("LINE / POINT / CIRCLE / OFFSET / PAN / ZOOM / SAVE / OPEN")},singleLine=true)},confirmButton={TextButton(onClick={
-  when(command.trim().uppercase()){"LINE","POINT","CIRCLE","OFFSET","PAN","ERASE","SELECT","POLYLINE","RECT","MEASURE","MOVE","COPY","ROTATE"->{tool=command.trim().uppercase();pending=null;message="Command: "+tool};"ZOOM"->viewport=viewport.zoom(1.5f);"SAVE"->save.launch("blay-drawing.dxf");"OPEN"->open.launch(arrayOf("*/*"));else->message="Unknown command"}
+  val rawCommand = command.trim().uppercase()
+  val interactiveTools = setOf("LINE","POINT","CIRCLE","OFFSET","PAN","ERASE","SELECT","POLYLINE","RECT","MEASURE","MOVE","COPY","ROTATE","SCALE")
+  if (rawCommand in interactiveTools) {
+   tool = rawCommand
+   pending = null
+   message = "Command: " + tool
+  } else {
+   when (val parsed = CadCommandParser.parse(command)) {
+    is CadCommandParseResult.Invalid -> message = parsed.message
+    is CadCommandParseResult.Parsed -> when (val cmd = parsed.command) {
+     is CadCommand.CreateLine -> { undoStack = undoStack + drawing; drawing = drawing.copy(entities = drawing.entities + CadEntity.Line(cmd.start, cmd.end, activeLayer)); message = "LINE created" }
+     is CadCommand.CreatePoint -> { undoStack = undoStack + drawing; drawing = drawing.copy(entities = drawing.entities + CadEntity.Point(cmd.point, activeLayer)); message = "POINT created" }
+     is CadCommand.CreateCircle -> { undoStack = undoStack + drawing; drawing = drawing.copy(entities = drawing.entities + CadEntity.Circle(cmd.center, cmd.radius, activeLayer)); message = "CIRCLE created" }
+     is CadCommand.Move, is CadCommand.Rotate, is CadCommand.Scale -> {
+      if (selectedIndex !in drawing.entities.indices) message = "Select an object first"
+      else runCatching {
+       val entity = drawing.entities[selectedIndex]
+       val center = when (entity) {
+        is CadEntity.Point -> entity.position
+        is CadEntity.Line -> CadPoint((entity.start.x + entity.end.x) / 2.0, (entity.start.y + entity.end.y) / 2.0)
+        is CadEntity.Circle -> entity.center
+        is CadEntity.Polyline -> if (entity.points.isNotEmpty()) CadPoint(entity.points.map { it.x }.average(), entity.points.map { it.y }.average()) else CadPoint(0.0, 0.0)
+       }
+       when (cmd) {
+        is CadCommand.Move -> CadEditEngine.move(drawing, setOf(selectedIndex), cmd.dx, cmd.dy)
+        is CadCommand.Rotate -> CadEditEngine.rotate(drawing, setOf(selectedIndex), center, cmd.degrees)
+        is CadCommand.Scale -> CadEditEngine.scale(drawing, setOf(selectedIndex), center, cmd.factor)
+        else -> error("Unsupported transform")
+       }
+      }.onSuccess { result -> undoStack = undoStack + drawing; drawing = result.drawing; message = "Command applied" }
+       .onFailure { message = it.message ?: "Command failed" }
+     }
+     is CadCommand.Layer -> {
+      val existing = drawing.layers.firstOrNull { it.name.equals(cmd.name, true) }
+      if (existing != null) { activeLayer = existing.name; message = "Active layer: " + existing.name }
+      else { undoStack = undoStack + drawing; drawing = drawing.copy(layers = drawing.layers + com.blay.surveyor.cad.model.CadLayer(cmd.name)); activeLayer = cmd.name; message = "Layer created: " + cmd.name }
+     }
+     is CadCommand.Osnap -> { snapEnabled = cmd.enabled; message = if (cmd.enabled) "OSNAP enabled" else "OSNAP disabled" }
+     CadCommand.ZoomExtents -> { viewport = fitCadViewport(drawing, canvasWidth.toFloat(), canvasHeight.toFloat(), viewport); message = "Zoom extents" }
+     CadCommand.Undo -> if (undoStack.isNotEmpty()) { redoStack = redoStack + drawing; drawing = undoStack.last(); undoStack = undoStack.dropLast(1); message = "Undo complete" } else message = "Nothing to undo"
+     CadCommand.Redo -> if (redoStack.isNotEmpty()) { undoStack = undoStack + drawing; drawing = redoStack.last(); redoStack = redoStack.dropLast(1); message = "Redo complete" } else message = "Nothing to redo"
+     CadCommand.Save -> save.launch("blay-drawing.dxf")
+     CadCommand.Open -> open.launch(arrayOf("*/*"))
+     CadCommand.Help -> message = "LINE x1,y1 x2,y2 • POINT x,y • CIRCLE x,y radius • MOVE dx dy • ROTATE degrees • SCALE factor • LAYER name • OSNAP ON/OFF • ZOOM EXTENTS • UNDO • REDO"
+    }
+   }
+  }
   command="";commandOpen=false
  }){Text("Run")}},dismissButton={TextButton(onClick={commandOpen=false}){Text("Cancel")}})
 }
