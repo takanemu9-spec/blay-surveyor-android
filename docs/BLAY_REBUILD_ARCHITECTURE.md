@@ -26,6 +26,7 @@ The core modules are Android library modules so they can later host native rende
 - Extracted CAD model, viewport, snap engine, DXF reader/writer and DWG adapter contract from `app` into `:core:cad`.
 - Extracted survey computation primitives into `:core:survey`.
 - Extracted IDW, marching-squares contour and hillshade processing into `:core:terrain`.
+- Extracted Room entities, DAO, database and repository into `:core:data`.
 - Added `:core:gis` with WGS84/UTM forward and inverse projection.
 - Added round-trip tests for GIS projection.
 - Wired all four modules into Gradle and app dependencies.
