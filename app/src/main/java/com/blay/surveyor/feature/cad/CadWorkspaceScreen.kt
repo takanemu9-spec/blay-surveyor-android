@@ -140,7 +140,7 @@ private fun hitTestCad(point:Offset,drawing:CadDrawing,viewport:CadViewport,widt
  bottomBar={Surface(color=Color(0xFF17232B)){Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(6.dp)){
   Text(message,color=green,style=MaterialTheme.typography.labelSmall,maxLines=1)
   LazyRow(horizontalArrangement=Arrangement.spacedBy(5.dp)){
-   items(listOf("PAN","SELECT","LINE","POLYLINE","RECT","POINT","CIRCLE","MEASURE","ERASE","MOVE","COPY","ROTATE","SCALE","OFFSET")){t->FilterChip(selected=tool==t,onClick={tool=t;pending=null;measureStart=null;if(t!="POLYLINE")polylinePoints=emptyList();message="Tool: "+t},label={Text(t)})}
+   items(listOf("PAN","SELECT","LINE","POLYLINE","RECT","POINT","CIRCLE","MEASURE","ERASE","MOVE","COPY","ROTATE","SCALE","MIRROR","OFFSET")){t->FilterChip(selected=tool==t,onClick={tool=t;pending=null;measureStart=null;if(t!="POLYLINE")polylinePoints=emptyList();message="Tool: "+t},label={Text(t)})}
   }
   Row(verticalAlignment=Alignment.CenterVertically){ Text("Layer: "+activeLayer,color=green,style=MaterialTheme.typography.labelSmall); TextButton(onClick={layerDialog=true}){Text("LAYERS")}; TextButton(onClick={if(undoStack.isNotEmpty()){drawing=undoStack.last();undoStack=undoStack.dropLast(1);message="Undo complete"}else message="Nothing to undo"}){Text("UNDO")} }
   if(tool=="POLYLINE" && polylinePoints.isNotEmpty()){
