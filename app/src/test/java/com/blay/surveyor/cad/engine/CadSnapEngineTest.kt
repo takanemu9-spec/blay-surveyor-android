@@ -50,6 +50,7 @@ class CadSnapEngineTest {
         val tangent = CadPoint(2.5, kotlin.math.sqrt(18.75))
         val result = CadSnapEngine.snap(
             tangent, drawing, 10.0,
+            anchor = CadPoint(10.0, 0.0),
             enabled = setOf(CadSnapType.TANGENT)
         )
         assertNotNull(result)
