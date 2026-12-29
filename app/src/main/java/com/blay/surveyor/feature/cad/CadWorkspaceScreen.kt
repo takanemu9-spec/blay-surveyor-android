@@ -89,6 +89,7 @@ private fun hitTestCad(point:Offset,drawing:CadDrawing,viewport:CadViewport,widt
  var viewport by remember{mutableStateOf(CadViewport())}
  var tool by remember{mutableStateOf("PAN")}
  var pending by remember{mutableStateOf<CadPoint?>(null)}
+ var mirrorAxisStart by remember{mutableStateOf<CadPoint?>(null)}
  var polylinePoints by remember{mutableStateOf<List<CadPoint>>(emptyList())}
  var measureStart by remember{mutableStateOf<CadPoint?>(null)}
  var undoStack by remember{mutableStateOf<List<CadDrawing>>(emptyList())}
@@ -168,7 +169,17 @@ private fun hitTestCad(point:Offset,drawing:CadDrawing,viewport:CadViewport,widt
      "RECT"->{val a=pending;if(a==null){pending=w;message="RECT: pick opposite corner"}else{val pts=listOf(a,CadPoint(w.x,a.y),w,CadPoint(a.x,w.y));undoStack=undoStack+drawing;drawing=drawing.copy(entities=drawing.entities+CadEntity.Polyline(pts,true,activeLayer));pending=null;message="Rectangle created"}}
      "MEASURE"->{val a=measureStart;if(a==null){measureStart=w;message="MEASURE: pick second point"}else{val d=kotlin.math.hypot(w.x-a.x,w.y-a.y);message="DISTANCE: "+d+" drawing units";measureStart=null}}
      "SELECT"->{selectedIndex=hitTestCad(p,drawing,viewport,size.width.toFloat(),size.height.toFloat());message=if(selectedIndex<0)"No object within selection tolerance" else "Selected object #"+(selectedIndex+1)}
-     "MOVE","COPY","ROTATE","OFFSET"->{if(drawing.entities.getOrNull(selectedIndex)==null)message="Pilih objek dulu dengan SELECT" else {modifyValue="1";modifyY="0";modifyDialog=true}}
+     "MOVE","COPY","ROTATE","SCALE","OFFSET"->{if(drawing.entities.getOrNull(selectedIndex)==null)message="Pilih objek dulu dengan SELECT" else {modifyValue="1";modifyY="0";modifyDialog=true}}
+     "MIRROR"->{
+      if(drawing.entities.getOrNull(selectedIndex)==null) message="Pilih objek dulu dengan SELECT"
+      else {
+       val axisStart=mirrorAxisStart
+       if(axisStart==null){mirrorAxisStart=w;message="MIRROR: pick second axis point"}
+       else runCatching{CadEditEngine.mirror(drawing,setOf(selectedIndex),axisStart,w)}
+        .onSuccess{result->undoStack=undoStack+drawing;drawing=result.drawing;mirrorAxisStart=null;message="MIRROR applied"}
+        .onFailure{message=it.message?:"Mirror failed";mirrorAxisStart=null}
+      }
+     }
      "CIRCLE"->{val a=pending;if(a==null){pending=w;message="CIRCLE: pick radius"}else{val r=kotlin.math.hypot(w.x-a.x,w.y-a.y);undoStack=undoStack+drawing;drawing=drawing.copy(entities=drawing.entities+CadEntity.Circle(a,r,activeLayer));pending=null;message="CIRCLE created"}}
      "ERASE"->{val i=drawing.entities.indexOfLast{e->val q=when(e){is CadEntity.Point->e.position;is CadEntity.Line->e.start;is CadEntity.Circle->e.center;is CadEntity.Polyline->e.points.firstOrNull()?:CadPoint(1e99,1e99)};kotlin.math.hypot(q.x-w.x,q.y-w.y)<10.0/viewport.scale};if(i>=0){undoStack=undoStack+drawing;drawing=drawing.copy(entities=drawing.entities.toMutableList().also{it.removeAt(i)})};message=if(i>=0)"Object erased" else "No object near cursor"}
      else->message="Drag to pan • pinch to zoom"
@@ -354,7 +365,7 @@ private fun hitTestCad(point:Offset,drawing:CadDrawing,viewport:CadViewport,widt
  if(layerDialog)AlertDialog(onDismissRequest={layerDialog=false},title={Text("Layer manager")},text={Column{drawing.layers.forEach{layer->Row(verticalAlignment=Alignment.CenterVertically){RadioButton(selected=activeLayer==layer.name,onClick={activeLayer=layer.name});Text(layer.name);Checkbox(checked=layer.visible,onCheckedChange={visible->drawing=drawing.copy(layers=drawing.layers.map{if(it.name==layer.name)it.copy(visible=visible)else it})})}};OutlinedTextField(newLayerName,{newLayerName=it},label={Text("New layer name")},singleLine=true)}},confirmButton={TextButton(onClick={val n=newLayerName.trim();if(n.isNotEmpty()&&drawing.layers.none{it.name.equals(n,true)}){drawing=drawing.copy(layers=drawing.layers+com.blay.surveyor.cad.model.CadLayer(n));activeLayer=n;message="Layer created"};newLayerName="";layerDialog=false}){Text("Add layer")}},dismissButton={TextButton(onClick={layerDialog=false}){Text("Close")}})
  if(commandOpen)AlertDialog(onDismissRequest={commandOpen=false},title={Text("Command line")},text={OutlinedTextField(command,{command=it},label={Text("LINE / POINT / CIRCLE / OFFSET / PAN / ZOOM / SAVE / OPEN")},singleLine=true)},confirmButton={TextButton(onClick={
   val rawCommand = command.trim().uppercase()
-  val interactiveTools = setOf("LINE","POINT","CIRCLE","OFFSET","PAN","ERASE","SELECT","POLYLINE","RECT","MEASURE","MOVE","COPY","ROTATE","SCALE")
+  val interactiveTools = setOf("LINE","POINT","CIRCLE","OFFSET","PAN","ERASE","SELECT","POLYLINE","RECT","MEASURE","MOVE","COPY","ROTATE","SCALE","MIRROR")
   if (rawCommand in interactiveTools) {
    tool = rawCommand
    pending = null
