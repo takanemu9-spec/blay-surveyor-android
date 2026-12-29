@@ -14,8 +14,8 @@ class Wgs84UtmProjectionTest {
         assertEquals(source.latitude, result.latitude, 1e-6)
     }
 
-    @Test fun northernHemisphereRoundTrips() {
-        val source = GeoPoint(106.8272, -6.1754)
+    @Test fun southernHemisphereRoundTrips() {
+        val source = GeoPoint(110.3695, -7.7956)
         val utm = Wgs84UtmProjection.toUtm(source)
         val result = Wgs84UtmProjection.fromUtm(utm)
         assertEquals(source.longitude, result.longitude, 1e-6)
