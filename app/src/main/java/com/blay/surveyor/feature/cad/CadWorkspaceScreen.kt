@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.blay.surveyor.cad.engine.CadViewport
+import com.blay.surveyor.cad.engine.CadEditEngine
 import com.blay.surveyor.cad.engine.CadSnapEngine
 import com.blay.surveyor.cad.engine.CadSnapResult
 import com.blay.surveyor.cad.io.CadFileAdapter
@@ -134,7 +135,7 @@ private fun hitTestCad(point:Offset,drawing:CadDrawing,viewport:CadViewport,widt
  bottomBar={Surface(color=Color(0xFF17232B)){Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(6.dp)){
   Text(message,color=green,style=MaterialTheme.typography.labelSmall,maxLines=1)
   LazyRow(horizontalArrangement=Arrangement.spacedBy(5.dp)){
-   items(listOf("PAN","SELECT","LINE","POLYLINE","RECT","POINT","CIRCLE","MEASURE","ERASE","MOVE","COPY","ROTATE","OFFSET")){t->FilterChip(selected=tool==t,onClick={tool=t;pending=null;measureStart=null;if(t!="POLYLINE")polylinePoints=emptyList();message="Tool: "+t},label={Text(t)})}
+   items(listOf("PAN","SELECT","LINE","POLYLINE","RECT","POINT","CIRCLE","MEASURE","ERASE","MOVE","COPY","ROTATE","SCALE","OFFSET")){t->FilterChip(selected=tool==t,onClick={tool=t;pending=null;measureStart=null;if(t!="POLYLINE")polylinePoints=emptyList();message="Tool: "+t},label={Text(t)})}
   }
   Row(verticalAlignment=Alignment.CenterVertically){ Text("Layer: "+activeLayer,color=green,style=MaterialTheme.typography.labelSmall); TextButton(onClick={layerDialog=true}){Text("LAYERS")}; TextButton(onClick={if(undoStack.isNotEmpty()){drawing=undoStack.last();undoStack=undoStack.dropLast(1);message="Undo complete"}else message="Nothing to undo"}){Text("UNDO")} }
   if(tool=="POLYLINE" && polylinePoints.isNotEmpty()){
@@ -251,6 +252,7 @@ private fun hitTestCad(point:Offset,drawing:CadDrawing,viewport:CadViewport,widt
      Text(
       when (tool) {
        "ROTATE" -> "Sudut rotasi (derajat)"
+       "SCALE" -> "Faktor skala (contoh 2 atau 0.5)"
        "OFFSET" -> "Jarak offset (satuan gambar)"
        else -> "Jarak perpindahan X dan Y (satuan gambar)"
       }
@@ -262,6 +264,7 @@ private fun hitTestCad(point:Offset,drawing:CadDrawing,viewport:CadViewport,widt
        Text(
         when (tool) {
          "ROTATE" -> "Degrees"
+         "SCALE" -> "Scale factor"
          "OFFSET" -> "Offset distance"
          else -> "Delta X"
         }
@@ -269,7 +272,7 @@ private fun hitTestCad(point:Offset,drawing:CadDrawing,viewport:CadViewport,widt
       },
       singleLine = true
      )
-     if (tool != "ROTATE" && tool != "OFFSET") {
+     if (tool != "ROTATE" && tool != "OFFSET" && tool != "SCALE") {
       OutlinedTextField(
        value = modifyY,
        onValueChange = { modifyY = it },
@@ -284,86 +287,60 @@ private fun hitTestCad(point:Offset,drawing:CadDrawing,viewport:CadViewport,widt
      val value = modifyValue.toDoubleOrNull()
      val deltaY = modifyY.toDoubleOrNull() ?: 0.0
      val entity = drawing.entities.getOrNull(selectedIndex)
-     if (value == null || entity == null) {
+     if (value == null || entity == null || !value.isFinite() || !deltaY.isFinite()) {
       message = "Input tidak valid"
      } else {
       val center = when (entity) {
        is CadEntity.Point -> entity.position
        is CadEntity.Line -> CadPoint((entity.start.x + entity.end.x) / 2.0, (entity.start.y + entity.end.y) / 2.0)
        is CadEntity.Circle -> entity.center
-       is CadEntity.Polyline -> CadPoint(entity.points.map { it.x }.average(), entity.points.map { it.y }.average())
+       is CadEntity.Polyline -> if (entity.points.isNotEmpty()) CadPoint(entity.points.map { it.x }.average(), entity.points.map { it.y }.average()) else CadPoint(0.0, 0.0)
       }
-      val movePoint: (CadPoint) -> CadPoint = { p -> CadPoint(p.x + value, p.y + deltaY) }
-      val offsetNormal = when (entity) {
-       is CadEntity.Line -> {
-        val dx = entity.end.x - entity.start.x
-        val dyLine = entity.end.y - entity.start.y
-        val length = kotlin.math.hypot(dx, dyLine).coerceAtLeast(1e-12)
-        CadPoint(-dyLine / length * value, dx / length * value)
-       }
-       is CadEntity.Polyline -> {
-        val a = entity.points.getOrNull(0) ?: CadPoint(0.0, 0.0)
-        val b = entity.points.getOrNull(1) ?: a
-        val dx = b.x - a.x
-        val dyLine = b.y - a.y
-        val length = kotlin.math.hypot(dx, dyLine).coerceAtLeast(1e-12)
-        CadPoint(-dyLine / length * value, dx / length * value)
-       }
-       else -> CadPoint(0.0, 0.0)
-      }
-      val offsetPoint: (CadPoint) -> CadPoint = { p -> CadPoint(p.x + offsetNormal.x, p.y + offsetNormal.y) }
-      val rotatePoint: (CadPoint) -> CadPoint = { p ->
-       val radians = Math.toRadians(value)
-       val x = p.x - center.x
-       val y = p.y - center.y
-       CadPoint(
-        center.x + x * kotlin.math.cos(radians) - y * kotlin.math.sin(radians),
-        center.y + x * kotlin.math.sin(radians) + y * kotlin.math.cos(radians)
-       )
-      }
-      val updated: CadEntity = when (entity) {
-       is CadEntity.Point -> entity.copy(
-        position = when (tool) {
-         "ROTATE" -> rotatePoint(entity.position)
-         "OFFSET" -> entity.position
-         else -> movePoint(entity.position)
-        }
-       )
-       is CadEntity.Line -> entity.copy(
-        start = when (tool) {
-         "ROTATE" -> rotatePoint(entity.start)
-         "OFFSET" -> offsetPoint(entity.start)
-         else -> movePoint(entity.start)
-        },
-        end = when (tool) {
-         "ROTATE" -> rotatePoint(entity.end)
-         "OFFSET" -> offsetPoint(entity.end)
-         else -> movePoint(entity.end)
-        }
-       )
-       is CadEntity.Circle -> entity.copy(
-        center = if (tool == "MOVE" || tool == "COPY") movePoint(entity.center) else entity.center,
-        radius = if (tool == "OFFSET") (entity.radius + value).coerceAtLeast(0.0) else entity.radius
-       )
-       is CadEntity.Polyline -> entity.copy(
-        points = entity.points.map { p ->
-         when (tool) {
-          "ROTATE" -> rotatePoint(p)
-          "OFFSET" -> offsetPoint(p)
-          else -> movePoint(p)
+      val result = when (tool) {
+       "MOVE" -> CadEditEngine.move(drawing, setOf(selectedIndex), value, deltaY)
+       "COPY" -> CadEditEngine.copy(drawing, setOf(selectedIndex), value, deltaY)
+       "ROTATE" -> CadEditEngine.rotate(drawing, setOf(selectedIndex), center, value)
+       "SCALE" -> CadEditEngine.scale(drawing, setOf(selectedIndex), center, value)
+       "OFFSET" -> {
+        val offsetNormal = when (entity) {
+         is CadEntity.Line -> {
+          val dx = entity.end.x - entity.start.x
+          val dyLine = entity.end.y - entity.start.y
+          val length = kotlin.math.hypot(dx, dyLine).coerceAtLeast(1e-12)
+          CadPoint(-dyLine / length * value, dx / length * value)
          }
+         is CadEntity.Polyline -> {
+          val a = entity.points.getOrNull(0) ?: CadPoint(0.0, 0.0)
+          val b = entity.points.getOrNull(1) ?: a
+          val dx = b.x - a.x
+          val dyLine = b.y - a.y
+          val length = kotlin.math.hypot(dx, dyLine).coerceAtLeast(1e-12)
+          CadPoint(-dyLine / length * value, dx / length * value)
+         }
+         else -> CadPoint(0.0, 0.0)
         }
-       )
+        val offsetPoint: (CadPoint) -> CadPoint = { p -> CadPoint(p.x + offsetNormal.x, p.y + offsetNormal.y) }
+        val updated: CadEntity = when (entity) {
+         is CadEntity.Point -> entity
+         is CadEntity.Line -> entity.copy(start = offsetPoint(entity.start), end = offsetPoint(entity.end))
+         is CadEntity.Circle -> entity.copy(radius = (entity.radius + value).coerceAtLeast(0.0))
+         is CadEntity.Polyline -> entity.copy(points = entity.points.map(offsetPoint))
+        }
+        CadEditEngine.copy(drawing, setOf(selectedIndex), 0.0, 0.0).let { copied ->
+         copied.copy(drawing = copied.drawing.copy(entities = copied.drawing.entities.toMutableList().also { it[it.lastIndex] = updated }))
+        }
+       }
+       else -> null
       }
-      undoStack = undoStack + drawing
-      drawing = if (tool == "COPY" || tool == "OFFSET") {
-       drawing.copy(entities = drawing.entities + updated)
+      if (result != null) {
+       undoStack = undoStack + drawing
+       drawing = result.drawing
+       if (tool == "COPY" || tool == "OFFSET") selectedIndex = result.affectedIndices.firstOrNull() ?: selectedIndex
+       message = tool + " applied"
+       modifyDialog = false
       } else {
-       drawing.copy(entities = drawing.entities.toMutableList().also { it[selectedIndex] = updated })
+       message = "Command belum tersedia"
       }
-      if (tool == "COPY" || tool == "OFFSET") selectedIndex = drawing.entities.lastIndex
-      message = tool + " applied"
-      modifyDialog = false
      }
     }) { Text("Apply") }
    },
