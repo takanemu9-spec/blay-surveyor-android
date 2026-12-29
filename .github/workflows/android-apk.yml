@@ -42,7 +42,7 @@ jobs:
           echo "Android SDK packages are ready"
 
       - name: Run JVM regression tests
-        run: gradle --no-daemon :app:testDebugUnitTest --stacktrace
+        run: gradle --no-daemon :app:testDebugUnitTest :core:cad:testDebugUnitTest :core:gis:testDebugUnitTest --stacktrace
 
       - name: Build debug APK
         run: gradle --no-daemon :app:assembleDebug --stacktrace
