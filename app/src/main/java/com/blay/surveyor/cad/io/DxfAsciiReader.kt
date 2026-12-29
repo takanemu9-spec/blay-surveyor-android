@@ -6,19 +6,22 @@ import com.blay.surveyor.cad.model.CadLayer
 import com.blay.surveyor.cad.model.CadPoint
 
 /**
- * Initial ASCII DXF reader.
- * Supports common surveying entities: LINE, POINT, CIRCLE and LWPOLYLINE.
+ * ASCII DXF reader for the surveying entities currently represented by BLAY's CAD model.
+ * Unsupported entities are skipped; malformed group-code/value pairs are rejected.
  * Binary DXF and advanced entities are intentionally not claimed as supported.
  */
 object DxfAsciiReader {
     fun read(text: String, sourceName: String = "Imported DXF"): CadDrawing {
-        val lines = text.replace("\r\n", "\n").replace('\r', '\n').lines()
+        val lines = text.replace("\r\n", "\n").replace('\r', '\n')
+            .lines().toMutableList()
+        while (lines.isNotEmpty() && lines.last().isBlank()) lines.removeAt(lines.lastIndex)
         require(lines.size >= 2) { "File DXF kosong atau tidak valid." }
         require(lines.size % 2 == 0) { "Struktur pasangan group-code DXF tidak lengkap." }
 
         data class PairCode(val code: Int, val value: String)
-        val pairs = lines.chunked(2).mapNotNull { pair ->
-            val code = pair[0].trim().toIntOrNull() ?: return@mapNotNull null
+        val pairs = lines.chunked(2).map { pair ->
+            val code = pair[0].trim().toIntOrNull()
+                ?: throw IllegalArgumentException("Invalid DXF group code: ${pair[0]}")
             PairCode(code, pair[1].trim())
         }
 
@@ -27,10 +30,14 @@ object DxfAsciiReader {
         while (i < pairs.size) {
             val p = pairs[i]
             if (p.code == 0 && p.value.equals("SECTION", true) &&
-                pairs.getOrNull(i + 1)?.let { it.code == 2 && it.value.equals("ENTITIES", true) } == true) {
+                pairs.getOrNull(i + 1)?.let { it.code == 2 && it.value.equals("ENTITIES", true) } == true
+            ) {
                 i += 2
                 while (i < pairs.size && !(pairs[i].code == 0 && pairs[i].value.equals("ENDSEC", true))) {
-                    if (pairs[i].code != 0) { i++; continue }
+                    if (pairs[i].code != 0) {
+                        i++
+                        continue
+                    }
                     val type = pairs[i].value.uppercase()
                     i++
                     val data = mutableListOf<PairCode>()
@@ -51,7 +58,7 @@ object DxfAsciiReader {
                         }
                         "CIRCLE" -> {
                             val x = number(10); val y = number(20); val r = number(40)
-                            if (x != null && y != null && r != null && r > 0)
+                            if (x != null && y != null && r != null && r > 0.0)
                                 entities += CadEntity.Circle(CadPoint(x, y), r, layer)
                         }
                         "LWPOLYLINE" -> {
@@ -60,26 +67,33 @@ object DxfAsciiReader {
                             val count = minOf(xs.size, ys.size)
                             if (count >= 2) {
                                 val closed = ((number(70) ?: 0.0).toInt() and 1) == 1
-                                entities += CadEntity.Polyline((0 until count).map { CadPoint(xs[it], ys[it]) }, closed, layer)
+                                entities += CadEntity.Polyline(
+                                    (0 until count).map { CadPoint(xs[it], ys[it]) }, closed, layer
+                                )
                             }
                         }
                     }
                 }
-            } else i++
+            } else {
+                i++
+            }
         }
+
         val layers = mutableListOf(CadLayer("0"))
         var layerIndex = 0
         while (layerIndex < pairs.size) {
             if (pairs[layerIndex].code == 0 && pairs[layerIndex].value.equals("LAYER", true)) {
                 val data = mutableListOf<PairCode>()
                 layerIndex++
-                while (layerIndex < pairs.size && pairs[layerIndex].code != 0) data += pairs[layerIndex++]
+                while (layerIndex < pairs.size && pairs[layerIndex].code != 0)
+                    data += pairs[layerIndex++]
                 val name = data.lastOrNull { it.code == 2 }?.value
                 val flags = data.lastOrNull { it.code == 70 }?.value?.toIntOrNull() ?: 0
-                if (!name.isNullOrBlank() && layers.none { it.name.equals(name, true) }) {
+                if (!name.isNullOrBlank() && layers.none { it.name.equals(name, true) })
                     layers += CadLayer(name, visible = (flags and 1) == 0)
-                }
-            } else layerIndex++
+            } else {
+                layerIndex++
+            }
         }
         return CadDrawing(entities = entities, layers = layers, sourceName = sourceName)
     }

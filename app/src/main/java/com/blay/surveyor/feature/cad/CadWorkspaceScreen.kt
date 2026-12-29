@@ -30,6 +30,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.blay.surveyor.cad.engine.CadViewport
+import com.blay.surveyor.cad.engine.CadSnapEngine
+import com.blay.surveyor.cad.engine.CadSnapResult
 import com.blay.surveyor.cad.io.CadFileAdapter
 import com.blay.surveyor.cad.io.DxfAsciiReader
 import com.blay.surveyor.cad.io.DxfAsciiWriter
@@ -41,17 +43,7 @@ import kotlin.math.roundToInt
 private val bg=Color(0xFF080D11)
 private val green=Color(0xFFB7F34A)
 
-private fun snapCadPoint(point:Offset,drawing:CadDrawing,viewport:CadViewport,width:Float,height:Float):CadPoint {
- val candidates=mutableListOf<CadPoint>()
- drawing.entities.forEach{entity->when(entity){
-  is CadEntity.Point->candidates.add(entity.position)
-  is CadEntity.Line->{candidates.add(entity.start);candidates.add(entity.end);candidates.add(CadPoint((entity.start.x+entity.end.x)/2.0,(entity.start.y+entity.end.y)/2.0))}
-  is CadEntity.Polyline->{candidates.addAll(entity.points);entity.points.zipWithNext().forEach{(a,b)->candidates.add(CadPoint((a.x+b.x)/2.0,(a.y+b.y)/2.0))}}
-  is CadEntity.Circle->candidates.add(entity.center)
- }}
- val nearest=candidates.minByOrNull{candidate->val sx=width/2f+viewport.offsetX+candidate.x.toFloat()*viewport.scale;val sy=height/2f+viewport.offsetY-candidate.y.toFloat()*viewport.scale;kotlin.math.hypot(sx-point.x,sy-point.y)}
- return if(nearest!=null){val sx=width/2f+viewport.offsetX+nearest.x.toFloat()*viewport.scale;val sy=height/2f+viewport.offsetY-nearest.y.toFloat()*viewport.scale;if(kotlin.math.hypot(sx-point.x,sy-point.y)<=18f)nearest else viewport.screenToWorld(point.x,point.y,width,height)}else viewport.screenToWorld(point.x,point.y,width,height)
-}
+private fun cxSafe(value:Float, fallback:Float)=if(value>0f)value else fallback/2f
 private fun fitCadViewport(drawing:CadDrawing,width:Float,height:Float,current:CadViewport):CadViewport {
  val visible=drawing.entities.filter{e->drawing.layers.firstOrNull{it.name==e.layer}?.visible!=false}
  if(visible.isEmpty()||width<=0f||height<=0f)return CadViewport()
@@ -106,7 +98,8 @@ private fun hitTestCad(point:Offset,drawing:CadDrawing,viewport:CadViewport,widt
  var command by remember{mutableStateOf("")}
  var coordinateDialog by remember{mutableStateOf(false)}
  var coordinateText by remember{mutableStateOf("")}
- var snapEnabled by remember{mutableStateOf(false)}
+ var snapEnabled by remember{mutableStateOf(true)}
+ var activeSnap by remember{mutableStateOf<CadSnapResult?>(null)}
  var selectedIndex by remember{mutableIntStateOf(-1)}
  var modifyDialog by remember{mutableStateOf(false)}
  var modifyValue by remember{mutableStateOf("1")}
@@ -157,10 +150,12 @@ private fun hitTestCad(point:Offset,drawing:CadDrawing,viewport:CadViewport,widt
  ){padding->
  Box(Modifier.fillMaxSize().padding(padding).background(bg)){
   Canvas(Modifier.fillMaxSize().onSizeChanged{canvasWidth=it.width;canvasHeight=it.height}
-   .pointerInput(tool,viewport,drawing){detectTapGestures{p->
+   .pointerInput(tool,viewport,drawing,snapEnabled,pending){detectTapGestures{p->
     cursor=p
     val raw=viewport.screenToWorld(p.x,p.y,size.width.toFloat(),size.height.toFloat())
-    val w=if(snapEnabled) snapCadPoint(p,drawing,viewport,size.width.toFloat(),size.height.toFloat()) else raw
+    val snap=if(snapEnabled) CadSnapEngine.snap(raw,drawing,viewport.scale.toDouble(),18.0,pending) else null
+    activeSnap=snap
+    val w=snap?.point ?: raw
     when(tool){
      "LINE"->{val a=pending;if(a==null){pending=w;message="LINE: pick endpoint"}else{undoStack=undoStack+drawing;drawing=drawing.copy(entities=drawing.entities+CadEntity.Line(a,w,activeLayer));pending=null;message="LINE created"}}
      "POINT"->{undoStack=undoStack+drawing;drawing=drawing.copy(entities=drawing.entities+CadEntity.Point(w,activeLayer));message="POINT created"}
@@ -174,6 +169,19 @@ private fun hitTestCad(point:Offset,drawing:CadDrawing,viewport:CadViewport,widt
      else->message="Drag to pan • pinch to zoom"
     }
    }}
+   .pointerInput(tool,viewport,drawing,snapEnabled,pending){
+    awaitPointerEventScope {
+     while(true) {
+      val event=awaitPointerEvent()
+      val change=event.changes.firstOrNull()
+      if(change?.pressed==true) {
+       cursor=change.position
+       val raw=viewport.screenToWorld(change.position.x,change.position.y,size.width.toFloat(),size.height.toFloat())
+       activeSnap=if(snapEnabled) CadSnapEngine.snap(raw,drawing,viewport.scale.toDouble(),18.0,pending) else null
+      }
+     }
+    }
+   }
    .pointerInput(Unit){detectTransformGestures{centroid,pan,zoom,_->cursor=centroid;viewport=viewport.pan(pan.x,pan.y).zoom(zoom)}}
   ){
    image?.let{bmp->val im=bmp.asImageBitmap();val ratio=minOf(size.width/im.width,size.height/im.height);val w=(im.width*ratio).roundToInt();val h=(im.height*ratio).roundToInt();drawImage(im,dstOffset=IntOffset((size.width-w).roundToInt()/2,(size.height-h).roundToInt()/2),dstSize=IntSize(w,h),alpha=.4f)}
@@ -192,6 +200,14 @@ private fun hitTestCad(point:Offset,drawing:CadDrawing,viewport:CadViewport,widt
    polylinePoints.forEach{drawCircle(Color(0xFFFFD166),4f,s(it))}
    pending?.let{drawCircle(Color.Red,7f,s(it))}
    measureStart?.let{drawCircle(Color(0xFFFFD166),6f,s(it))}
+   activeSnap?.let { snap ->
+    val sp=s(snap.point)
+    val marker=when(snap.type.name){"ENDPOINT"->Color(0xFFFFC857);"MIDPOINT"->Color(0xFF4FC3F7);"INTERSECTION"->Color(0xFFFF6B6B);"CENTER"->Color(0xFFCE93D8);else->Color(0xFF80CBC4)}
+    drawLine(marker.copy(alpha=.65f),sp,Offset(cxSafe(cursor.x,size.width),cxSafe(cursor.y,size.height)),1.5f)
+    drawCircle(marker,8f,sp,style=Stroke(2f))
+    drawLine(marker,Offset(sp.x-11,sp.y),Offset(sp.x+11,sp.y),2f)
+    drawLine(marker,Offset(sp.x,sp.y-11),Offset(sp.x,sp.y+11),2f)
+   }
    val cx=if(cursor.x>0)cursor.x else size.width/2;val cy=if(cursor.y>0)cursor.y else size.height/2
    drawLine(green.copy(alpha=.72f),Offset(cx,0f),Offset(cx,size.height),1f)
    drawLine(green.copy(alpha=.72f),Offset(0f,cy),Offset(size.width,cy),1f)
@@ -219,8 +235,10 @@ private fun hitTestCad(point:Offset,drawing:CadDrawing,viewport:CadViewport,widt
   }
   Surface(Modifier.align(Alignment.BottomStart).padding(8.dp),color=Color(0xDD17232B),shape=MaterialTheme.shapes.small) {
    Column(Modifier.padding(horizontal=9.dp, vertical=6.dp)) {
+    val world=viewport.screenToWorld(cxSafe(cursor.x,canvasWidth.toFloat()),cxSafe(cursor.y,canvasHeight.toFloat()),canvasWidth.toFloat(),canvasHeight.toFloat())
     Text("MODEL SPACE", color=green, style=MaterialTheme.typography.labelSmall)
-    Text(drawing.entities.size.toString()+" objects • "+drawing.layers.size+" layers", color=Color.LightGray, style=MaterialTheme.typography.labelSmall)
+    Text("X ${"%.3f".format(world.x)}  Y ${"%.3f".format(world.y)}", color=Color.White, style=MaterialTheme.typography.labelSmall)
+    Text((activeSnap?.let { "${it.type.name} • X ${"%.3f".format(it.point.x)} Y ${"%.3f".format(it.point.y)}" } ?: (drawing.entities.size.toString()+" objects • "+drawing.layers.size+" layers")), color=Color.LightGray, style=MaterialTheme.typography.labelSmall)
    }
   }
  }

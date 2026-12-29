@@ -3,22 +3,19 @@ name: BLAY SURVEYOR Android APK
 on:
   workflow_dispatch:
   push:
-    branches: [ main ]
+    branches: [ main, cad-engine-upgrade-v7, blay-stability-tests-v1 ]
 
 permissions:
   contents: read
 
 jobs:
-  build-debug-apk:
+  verify-and-build:
     runs-on: ubuntu-24.04
     env:
       MAPS_API_KEY: ${{ secrets.MAPS_API_KEY }}
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
-
-      - name: Apply BLAY V7 targeted fixes
-        run: python3 .github/scripts/apply_v7_fixes.py
 
       - name: Set up JDK 17
         uses: actions/setup-java@v5
@@ -44,12 +41,15 @@ jobs:
           test -d "$ANDROID_HOME/build-tools/36.0.0"
           echo "Android SDK packages are ready"
 
+      - name: Run JVM regression tests
+        run: gradle --no-daemon :app:testDebugUnitTest --stacktrace
+
       - name: Build debug APK
         run: gradle --no-daemon :app:assembleDebug --stacktrace
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: blay-surveyor-v7-debug-apk
+          name: blay-surveyor-v8-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
