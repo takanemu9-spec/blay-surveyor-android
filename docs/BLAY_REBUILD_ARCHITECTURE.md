@@ -29,7 +29,7 @@ The core modules are Android library modules so they can later host native rende
 - Extracted Room entities, DAO, database and repository into `:core:data`.
 - Added `:core:gis` with WGS84/UTM forward and inverse projection.
 - Added round-trip tests for GIS projection.
-- Wired all four modules into Gradle and app dependencies.
+- Wired all five modules into Gradle and app dependencies.
 - Kept existing package names to avoid breaking current Compose screens and test imports during migration.
 
 ### Not yet completed
