@@ -5,3 +5,5 @@ dependencyResolutionManagement {
 }
 rootProject.name = "BLAY-SURVEYOR"
 include(":app")
+include(":core:cad")
+project(":core:cad").projectDir = file("core/cad")
