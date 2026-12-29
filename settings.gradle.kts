@@ -6,4 +6,8 @@ dependencyResolutionManagement {
 rootProject.name = "BLAY-SURVEYOR"
 include(":app")
 include(":core:cad")
+include(":core:survey")
+include(":core:terrain")
 project(":core:cad").projectDir = file("core/cad")
+project(":core:survey").projectDir = file("core/survey")
+project(":core:terrain").projectDir = file("core/terrain")
