@@ -2,6 +2,7 @@ package com.blay.surveyor.cad.io
 
 import com.blay.surveyor.cad.model.CadDrawing
 import com.blay.surveyor.cad.model.CadEntity
+import com.blay.surveyor.cad.model.CadLayer
 
 object DxfAsciiWriter {
     fun write(drawing: CadDrawing): String = buildString {
@@ -10,8 +11,11 @@ object DxfAsciiWriter {
         appendLine("0"); appendLine("ENDSEC")
         appendLine("0"); appendLine("SECTION"); appendLine("2"); appendLine("TABLES")
         appendLine("0"); appendLine("TABLE"); appendLine("2"); appendLine("LAYER")
-        appendLine("70"); appendLine(drawing.layers.size.toString())
-        drawing.layers.forEach { layer ->
+        val exportLayers = drawing.layers + drawing.entities.map { it.layer }
+            .distinct().filter { name -> drawing.layers.none { it.name == name } }
+            .map { CadLayer(it) }
+        appendLine("70"); appendLine(exportLayers.size.toString())
+        exportLayers.forEach { layer ->
             appendLine("0"); appendLine("LAYER")
             appendLine("2"); appendLine(layer.name)
             appendLine("70"); appendLine(if (layer.visible) "0" else "1")
