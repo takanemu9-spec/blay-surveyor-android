@@ -35,6 +35,7 @@ dependencies {
     implementation(project(":core:survey"))
     implementation(project(":core:terrain"))
     implementation(project(":core:gis"))
+    implementation(project(":core:data"))
     val composeBom = platform("androidx.compose:compose-bom:2025.12.00")
     implementation(composeBom)
     androidTestImplementation(composeBom)
